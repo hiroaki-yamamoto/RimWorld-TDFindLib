@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Linq;
@@ -6,6 +6,7 @@ using System.IO;
 using Verse;
 using RimWorld;
 using UnityEngine;
+using HarmonyLib;
 
 namespace TD_Find_Lib
 {
@@ -34,6 +35,11 @@ namespace TD_Find_Lib
 		public static Settings settings;
 		public Mod(ModContentPack content) : base(content)
 		{
+#if DEBUG
+			Harmony.DEBUG = true;
+#endif
+			Harmony harmony = new Harmony("Uuugggg.rimworld.TD_Find_Lib.main");
+			harmony.PatchAll();
 		}
 
 		public override void DoSettingsWindowContents(Rect inRect)
