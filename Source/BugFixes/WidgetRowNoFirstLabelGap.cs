@@ -1,18 +1,10 @@
-using System;
-using System.Reflection;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using Verse;
-using RimWorld;
-using UnityEngine;
+using System.Reflection;
 using HarmonyLib;
+using Verse;
 
 namespace TD_Find_Lib
 {
-
-
 	// WidgetRow.Label and TextFieldNumeric apply a gap before and after the rect it uses
 	// But instead of Gap() it directly calls IncrementPosition, without checking if startX==curX
 	// So labels at the beginning of a widgetRow on somr rect would have a gap applied
@@ -41,14 +33,4 @@ namespace TD_Find_Lib
 			}
 		}
 	}
-
-	/*
-	//TextFieldNumeric is generic and crashes rimworld on start
-	[HarmonyPatch(typeof(WidgetRow), nameof(WidgetRow.TextFieldNumeric))]
-	public static class FixWidgetRowTextFieldNumericGap
-	{
-		public static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
-			=> FixWidgetRowLabelGap.Transpiler(instructions);
-	}
-	*/
 }

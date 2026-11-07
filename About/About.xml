@@ -21,7 +21,7 @@
 	</modDependencies>
 	<loadAfter>
 		<li>DerekBickley.LTOColonyGroupsFinal</li>
-		<li>Nowano.RimWorldRealFoW</li>
+		<li>Krkr.rule56</li>
 		<li>erdelf.HumanoidAlienRaces</li>
 		<li>kathanon.FloatSubMenu</li>
 	</loadAfter>
