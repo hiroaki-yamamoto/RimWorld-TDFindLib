@@ -19,8 +19,11 @@ namespace TD_Find_Lib
 		/// <inheritdoc />
 		public void GatherThings(Map map, SearchListType listType, List<Thing> outList, bool isGodMode)
 		{
-			Func<Thing, bool> visible = isGodMode ? null : t => !t.Position.Fogged(map);
-			outList.AddRange(map.listerThings.ThingsInGroup(ThingRequestGroup.Pawn).MaybeWhere(visible));
+			ThingSourceGatherUtility.AppendFiltered(
+				map.listerThings.ThingsInGroup(ThingRequestGroup.Pawn),
+				outList,
+				map,
+				isGodMode);
 		}
 	}
 }

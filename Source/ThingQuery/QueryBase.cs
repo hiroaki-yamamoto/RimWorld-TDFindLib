@@ -154,9 +154,13 @@ namespace TD_Find_Lib
 		{
 			outList.Clear();
 
-			foreach (Thing thing in inList)
+			int count = inList.Count;
+			for (int i = 0; i < count; i++)
+			{
+				Thing thing = inList[i];
 				if (AppliesTo(thing))
 					outList.Add(thing);
+			}
 		}
 
 		//This can be problematic for minified things: We want the qualities of the inner things,

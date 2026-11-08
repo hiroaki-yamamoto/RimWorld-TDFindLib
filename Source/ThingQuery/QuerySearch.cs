@@ -535,7 +535,30 @@ namespace TD_Find_Lib
 		}
 
 		/// <summary>
+		/// Static comparison delegate providing a deterministic ordering of result things:
+		/// 1) Primary: def shortHash
+		/// 2) Secondary: stuff shortHash (0 if none)
+		/// 3) Tertiary: grid position key (x + z * 1000)
+		/// Uses static delegate with zero heap allocations during sort comparisons.
+		/// </summary>
+		public static readonly Comparison<Thing> DefaultThingComparison = (a, b) =>
+		{
+			int cmp = a.def.shortHash.CompareTo(b.def.shortHash);
+			if (cmp != 0) return cmp;
+
+			ushort aStuff = a.Stuff?.shortHash ?? 0;
+			ushort bStuff = b.Stuff?.shortHash ?? 0;
+			cmp = aStuff.CompareTo(bStuff);
+			if (cmp != 0) return cmp;
+
+			int aPos = a.Position.x + a.Position.z * 1000;
+			int bPos = b.Position.x + b.Position.z * 1000;
+			return aPos.CompareTo(bPos);
+		};
+
+		/// <summary>
 		/// Re-executes the search across configured maps, updating <see cref="result"/>.
+		/// Eliminates LINQ delegate allocations in sort and sum operations to minimize GC pressure and preserve game TPS.
 		/// </summary>
 		public void RemakeList()
 		{
@@ -571,7 +594,7 @@ namespace TD_Find_Lib
 				{
 					List<Thing> things = new(Get(map, parameters.listType));
 
-					things.SortBy(t => t.def.shortHash, t => t.Stuff?.shortHash ?? 0, t => t.Position.x + t.Position.z * 1000);
+					things.Sort(DefaultThingComparison);
 
 					result.mapThings[map] = things;
 					result.allThings.AddRange(things);
@@ -583,7 +606,14 @@ namespace TD_Find_Lib
 			}
 
 			newListedThings.Clear();
-			result.allThingsCount = result.allThings.Sum(t => t.stackCount);
+
+			int totalCount = 0;
+			int allCount = result.allThings.Count;
+			for (int i = 0; i < allCount; i++)
+			{
+				totalCount += result.allThings[i].stackCount;
+			}
+			result.allThingsCount = totalCount;
 			result.godMode = DebugSettings.godMode;
 		}
 

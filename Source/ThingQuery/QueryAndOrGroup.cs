@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -16,14 +16,14 @@ namespace TD_Find_Lib
 		protected HeldQueries children;
 		public HeldQueries Children => children;
 		public virtual bool AcceptsDrops => true;
-		//Parent and RootHolder handled by ThingQuery
+		// Parent and RootHolder handled by ThingQuery
 
 
 		// ThingQueryAndOrGroup
 		public ThingQueryAndOrGroup()
 		{
 			children = new HeldQueries(this);
-			children.matchAllQueries = false; //override HeldQueries default "any". Otherwise it's just more ANDing...
+			children.matchAllQueries = false; // override HeldQueries default "any". Otherwise it's just more ANDing...
 		}
 		public override bool AppliesDirectlyTo(Thing t) =>
 			children.AppliesTo(t);
@@ -50,7 +50,7 @@ namespace TD_Find_Lib
 			{
 				changed = true;
 
-				//Cycle All => Any => any X of => All
+				// Cycle All => Any => any X of => All
 				if (children.matchAllQueries) // All
 				{
 					children.matchAllQueries = false; // Any
@@ -88,7 +88,7 @@ namespace TD_Find_Lib
 			listing.NestedIndent();
 			listing.Gap(listing.verticalSpacing);
 
-			//Draw queries
+			// Draw queries
 			bool changed = Children.DrawQueriesListing(listing, locked, (children.matchAllQueries ? "TD.AND".Translate() : "TD.OR".Translate()).Colorize(Color.green));
 
 			listing.NestedOutdent();
@@ -98,7 +98,7 @@ namespace TD_Find_Lib
 
 	public class ThingQueryInventory : ThingQueryAndOrGroup
 	{
-		protected bool holdingThis;//or what I'm holding
+		protected bool holdingThis; // or what I'm holding
 
 		List<Thing> _containedThings = new();
 		public override bool AppliesDirectlyTo(Thing t)
@@ -117,7 +117,7 @@ namespace TD_Find_Lib
 			{
 				if (t is IThingHolder holder)
 				{
-					//It wouldn't get this far it if were fogged so don't need to check that.
+					// It wouldn't get this far it if were fogged so don't need to check that.
 					ContentsUtility.AllKnownThingsInside(holder, _containedThings);
 
 					foreach (Thing containedThing in _containedThings)
@@ -218,17 +218,39 @@ namespace TD_Find_Lib
 						yield return pawn.carryTracker.CarriedThing;
 			}
 		}
+
+		/// <inheritdoc />
+		/// <remarks>
+		/// Single-pass evaluation eliminates redundant generator instantiations and early-exits on mismatch in All mode.
+		/// </remarks>
 		public override bool AppliesDirectlyTo(Thing thing)
 		{
-			Pawn pawn = thing as Pawn;
-			if (pawn == null) return false;
+			if (thing is not Pawn pawn) return false;
 
-			return hasType switch
+			switch (hasType)
 			{
-				SubmatchType.Has => GearFor(pawn).Any(),
-				SubmatchType.Any => GearFor(pawn).Any(app => base.AppliesDirectlyTo(app)),
-				_ => GearFor(pawn).Count() > 0 && GearFor(pawn).All(app => base.AppliesDirectlyTo(app)),
-			};
+				case SubmatchType.Has:
+					using (var enumerator = GearFor(pawn).GetEnumerator())
+						return enumerator.MoveNext();
+
+				case SubmatchType.Any:
+					foreach (var app in GearFor(pawn))
+						if (base.AppliesDirectlyTo(app))
+							return true;
+					return false;
+
+				default: // All
+				{
+					bool any = false;
+					foreach (var app in GearFor(pawn))
+					{
+						any = true;
+						if (!base.AppliesDirectlyTo(app))
+							return false;
+					}
+					return any;
+				}
+			}
 		}
 
 		protected override bool DrawMain(Rect rect, bool locked, Rect fullRect)
@@ -260,15 +282,29 @@ namespace TD_Find_Lib
 	{
 		IntRange range;
 
+		/// <inheritdoc />
+		/// <remarks>
+		/// Employs map clipping to avoid off-map checks and uses fast direct list indexing to eliminate delegate allocations.
+		/// </remarks>
 		public override bool AppliesDirectlyTo(Thing t)
 		{
 			IntVec3 pos = t.PositionHeld;
 			Map map = t.MapHeld;
+			if (map == null) return false;
 
 			CellRect cells = new(pos.x - range.max, pos.z - range.max, range.max * 2 + 1, range.max * 2 + 1);
+			cells.ClipInsideMap(map);
+
 			foreach (IntVec3 p in cells)
-				if (map.thingGrid.ThingsAt(p).Any(child => base.AppliesDirectlyTo(child)))
-					return true;
+			{
+				List<Thing> thingsAtCell = map.thingGrid.ThingsListAtFast(p);
+				int count = thingsAtCell.Count;
+				for (int i = 0; i < count; i++)
+				{
+					if (base.AppliesDirectlyTo(thingsAtCell[i]))
+						return true;
+				}
+			}
 			return false;
 		}
 		public override void ExposeData()

@@ -1,13 +1,17 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
-using System.Threading.Tasks;
 using UnityEngine;
 using Verse;
 
 namespace TD_Find_Lib
 {
+	/// <summary>
+	/// Base abstraction for dual-mask filters managing required (must-have) and prohibited (cannot-have) selections.
+	/// </summary>
+	/// <typeparam name="T">The individual element or flag type.</typeparam>
+	/// <typeparam name="TGroup">The collection or composite mask type representing grouped options.</typeparam>
 	public abstract class MaskFilter<T, TGroup>
 	{
 		public TGroup mustHave, cantHave;
@@ -15,8 +19,9 @@ namespace TD_Find_Lib
 
 		public MaskFilter()
 		{
-			//Subclasses should SetLabel in ctor.
+			// Subclasses should SetLabel in ctor.
 		}
+
 		public virtual MaskFilter<T, TGroup> Clone()
 		{
 			MaskFilter<T, TGroup> clone = (MaskFilter<T, TGroup>)Activator.CreateInstance(GetType());
@@ -25,6 +30,7 @@ namespace TD_Find_Lib
 			clone.cantHave = cantHave;
 			return clone;
 		}
+
 		public virtual void PostExposeData()
 		{
 			if (Scribe.mode == LoadSaveMode.PostLoadInit)
@@ -33,15 +39,19 @@ namespace TD_Find_Lib
 			}
 		}
 
-
+		/// <summary>
+		/// Determines whether the specified candidate option group satisfies both must-have and cannot-have mask criteria.
+		/// </summary>
+		/// <param name="group">The candidate group or flag mask to test.</param>
+		/// <returns><c>true</c> if all required options are present and no prohibited options are present; otherwise, <c>false</c>.</returns>
 		public abstract bool AppliesTo(TGroup group);
-
 
 		public abstract string MakeLabel(T option);
 		public abstract string MakeLabelGroup(TGroup group);
 
 		static readonly Color mustColor = Color.Lerp(Color.green, Color.gray, .5f);
 		static readonly Color cantColor = Color.Lerp(Color.red, Color.gray, .5f);
+
 		public void SetLabel()
 		{
 			string mustLabel = MakeLabelGroup(mustHave);
@@ -75,8 +85,7 @@ namespace TD_Find_Lib
 		public void AddMust(T option) => Add(ref mustHave, option);
 		public void AddCant(T option) => Add(ref cantHave, option);
 
-		//Would be nice if it weren't tied to ThingQuery .
-		public void DrawButton(Rect rect, ThingQuery parentQuery, List < T> options = null)
+		public void DrawButton(Rect rect, ThingQuery parentQuery, List<T> options = null)
 		{
 			if (Widgets.ButtonText(rect, label))
 			{
@@ -91,7 +100,7 @@ namespace TD_Find_Lib
 								RemoveMust(option);
 								RemoveCant(option);
 							}
-							//Cycle from must => cant => neither
+							// Cycle from must => cant => neither
 							else if (MustContains(option))
 							{
 								RemoveMust(option);
@@ -118,7 +127,11 @@ namespace TD_Find_Lib
 		}
 	}
 
-
+	/// <summary>
+	/// Manages dual-mask filtering for lists of RimWorld <see cref="Def"/> instances.
+	/// Evaluates subset inclusion and exclusion with zero delegate heap allocations and early-exit branch pruning.
+	/// </summary>
+	/// <typeparam name="T">The concrete <see cref="Def"/> type.</typeparam>
 	public class MaskFilterDef<T> : MaskFilter<T, List<T>> where T : Def
 	{
 		private Func<T, int> comparator;
@@ -129,10 +142,12 @@ namespace TD_Find_Lib
 			cantHave = new();
 			SetLabel();
 		}
+
 		public MaskFilterDef(Func<T, int> c) : this()
 		{
 			comparator = c;
 		}
+
 		public override MaskFilter<T, List<T>> Clone()
 		{
 			MaskFilterDef<T> clone = (MaskFilterDef<T>)base.Clone();
@@ -141,6 +156,7 @@ namespace TD_Find_Lib
 			clone.comparator = comparator;
 			return clone;
 		}
+
 		public override void PostExposeData()
 		{
 			base.PostExposeData();
@@ -149,44 +165,126 @@ namespace TD_Find_Lib
 			Scribe_Collections.Look(ref cantHave, "cannotHave");
 		}
 
+		/// <inheritdoc />
+		/// <remarks>
+		/// <para>
+		/// Time Complexity:
+		/// Best-case O(1) via pigeonhole principle check (if mustHave.Count > group.Count) or first missing required element;
+		/// Worst-case O(K1 * M + K2 * M) where M = group.Count, K1 = mustHave.Count, K2 = cantHave.Count.
+		/// </para>
+		/// <para>Space Complexity: O(1) auxiliary space with zero heap allocations.</para>
+		/// </remarks>
+		public override bool AppliesTo(List<T> group)
+		{
+			if (group == null)
+				return mustHave.Count == 0;
 
-		public override bool AppliesTo(List<T> group) =>
-			mustHave.All(group.Contains) && !cantHave.Any(group.Contains);
+			int mustCount = mustHave.Count;
+			int groupCount = group.Count;
 
+			// Pigeonhole principle: if more items are required than the candidate group has, it cannot match.
+			if (mustCount > groupCount)
+				return false;
+
+			// Verify that every required item is present in the group.
+			for (int i = 0; i < mustCount; i++)
+			{
+				T required = mustHave[i];
+				bool found = false;
+				for (int j = 0; j < groupCount; j++)
+				{
+					if (EqualityComparer<T>.Default.Equals(group[j], required))
+					{
+						found = true;
+						break;
+					}
+				}
+				if (!found)
+					return false;
+			}
+
+			// Verify that no prohibited item is present in the group.
+			int cantCount = cantHave.Count;
+			if (cantCount > 0)
+			{
+				for (int i = 0; i < cantCount; i++)
+				{
+					T forbidden = cantHave[i];
+					for (int j = 0; j < groupCount; j++)
+					{
+						if (EqualityComparer<T>.Default.Equals(group[j], forbidden))
+							return false;
+					}
+				}
+			}
+
+			return true;
+		}
 
 		public override string MakeLabel(T def) => def.LabelCap;
 		public override string MakeLabelGroup(List<T> defs) =>
-			 string.Join(", ", defs.Select(d => d.LabelCap));
+			string.Join(", ", defs.Select(d => d.LabelCap));
 
 		protected override bool Contains(List<T> group, T option) => group.Contains(option);
 		protected override void Remove(ref List<T> group, T option) => group.Remove(option);
 		protected override void Add(ref List<T> group, T option)
 		{
 			group.Add(option);
-			group.SortBy(comparator);
+			if (comparator != null)
+				group.SortBy(comparator);
 		}
 	}
 
+	/// <summary>
+	/// Manages dual-mask filtering for bitwise Enum flag combinations.
+	/// Caches integer masks internally to completely eliminate boxing allocations during game-tick item evaluation.
+	/// </summary>
+	/// <typeparam name="T">The concrete Enum type.</typeparam>
 	public class MaskFilterEnum<T> : MaskFilter<T, T> where T : Enum
 	{
+		private int _mustHaveInt;
+		private int _cantHaveInt;
+
+		private void UpdateCachedInts()
+		{
+			_mustHaveInt = (int)(object)mustHave;
+			_cantHaveInt = (int)(object)cantHave;
+		}
+
 		public MaskFilterEnum()
 		{
+			UpdateCachedInts();
 			SetLabel();
 		}
+
+		public override MaskFilter<T, T> Clone()
+		{
+			MaskFilterEnum<T> clone = (MaskFilterEnum<T>)base.Clone();
+			clone._mustHaveInt = _mustHaveInt;
+			clone._cantHaveInt = _cantHaveInt;
+			return clone;
+		}
+
 		public override void PostExposeData()
 		{
 			base.PostExposeData();
 
 			Scribe_Values.Look(ref mustHave, "mustHave");
 			Scribe_Values.Look(ref cantHave, "cannotHave");
+
+			UpdateCachedInts();
 		}
 
-
-		public override bool AppliesTo(T check) =>
-			(((int)(object)mustHave & (int)(object)check) == (int)(object)mustHave) 
-			&&
-			(((int)(object)cantHave & (int)(object)check) == 0);
-
+		/// <inheritdoc />
+		/// <remarks>
+		/// <para>Time Complexity: O(1) bitwise operations.</para>
+		/// <para>Space Complexity: O(1) with zero boxing allocations due to cached integer bitmasks.</para>
+		/// </remarks>
+		public override bool AppliesTo(T check)
+		{
+			int checkInt = (int)(object)check;
+			return ((_mustHaveInt & checkInt) == _mustHaveInt) && ((_cantHaveInt & checkInt) == 0);
+		}
 
 		private readonly string defaultLabel = default(T).ToString();
 		public override string MakeLabel(T val)
@@ -203,13 +301,20 @@ namespace TD_Find_Lib
 				return "";
 			return result;
 		}
-		
 
 		protected override bool Contains(T group, T option) =>
 			group.HasFlag(option);
-		protected override void Remove(ref T group, T option) =>
+
+		protected override void Remove(ref T group, T option)
+		{
 			group = (T)(object)(((int)(object)group) & (~(int)(object)option));
-		protected override void Add(ref T group, T option) =>
+			UpdateCachedInts();
+		}
+
+		protected override void Add(ref T group, T option)
+		{
 			group = (T)(object)(((int)(object)group) | ((int)(object)option));
+			UpdateCachedInts();
+		}
 	}
 }

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using RimWorld;
 using Verse;
 
@@ -21,10 +20,12 @@ namespace TD_Find_Lib
 		/// <inheritdoc />
 		public void GatherThings(Map map, SearchListType listType, List<Thing> outList, bool isGodMode)
 		{
-			Func<Thing, bool> visible = isGodMode ? null : t => !t.Position.Fogged(map);
-			outList.AddRange(map.listerThings.AllThings
-				.Where(t => t.def.filthLeaving == ThingDefOf.Filth_RubbleRock)
-				.MaybeWhere(visible));
+			ThingSourceGatherUtility.AppendFiltered(
+				map.listerThings.AllThings,
+				outList,
+				map,
+				isGodMode,
+				t => t.def.filthLeaving == ThingDefOf.Filth_RubbleRock);
 		}
 	}
 }

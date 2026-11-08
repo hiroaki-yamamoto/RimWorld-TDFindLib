@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -10,17 +10,17 @@ using UnityEngine;
 
 namespace TD_Find_Lib
 {
-  public interface IQueryHolder
+	public interface IQueryHolder
 	{
 		public HeldQueries Children { get; }
 		public IQueryHolder Parent { get; }
-		public IQueryHolderRoot RootHolder { get; }	//Either return this or a parent
+		public IQueryHolderRoot RootHolder { get; }	// Either return this or a parent
 	}
 	public interface IQueryHolderDroppable : IQueryHolder
 	{
 		public bool AcceptsDrops { get; }
 	}
-	public interface IQueryHolderRoot : IQueryHolderDroppable	//presumably roots will be droppable right?
+	public interface IQueryHolderRoot : IQueryHolderDroppable	// presumably roots will be droppable right?
 	{
 		public string Name { get; }
 		public void NotifyUpdated();
@@ -85,7 +85,7 @@ namespace TD_Find_Lib
 			{
 				children.matchAllQueries = value;
 
-				//it would be nice if this had an option not to trigger a remake ohwell.
+				// it would be nice if this had an option not to trigger a remake ohwell.
 				Changed();
 			}
 		}
@@ -160,7 +160,7 @@ namespace TD_Find_Lib
 	}
 
 
-	public class HeldQueries // : IExposable //Not IExposable because that means ctor QueryHolder() should exist.
+	public class HeldQueries // : IExposable // Not IExposable because that means ctor QueryHolder() should exist.
 	{
 		private IQueryHolder parent;
 		public List<ThingQuery> queries = new ();
@@ -175,7 +175,7 @@ namespace TD_Find_Lib
 		public void ExposeData()
 		{
 			Scribe_Collections.Look(ref queries, "queries");
-			Scribe_Values.Look(ref matchAllQueries, "matchAllQueries", forceSave: true);  //Force save because the default is different in different contexts
+			Scribe_Values.Look(ref matchAllQueries, "matchAllQueries", forceSave: true);  // Force save because the default is different in different contexts
 			Scribe_Values.Look(ref anyMin, "anyMin");
 
 			if (Scribe.mode == LoadSaveMode.LoadingVars)
@@ -256,7 +256,7 @@ namespace TD_Find_Lib
 			{
 				if (query is IQueryHolder childHolder)
 				{
-					if (childHolder.Children.Any(predicate)) //handles calling on itself
+					if (childHolder.Children.Any(predicate)) // handles calling on itself
 						return true;
 				}
 				else if (predicate(query))
@@ -281,7 +281,7 @@ namespace TD_Find_Lib
 			}
 		}
 
-		//Gather method that passes in both QuerySearch and all ThingQuerys to selector
+		// Gather method that passes in both QuerySearch and all ThingQuerys to selector
 		public IEnumerable<T> Gather<T>(Func<IQueryHolder, T?> selector) where T : struct
 		{
 			if (selector(parent) is T result)
@@ -292,7 +292,7 @@ namespace TD_Find_Lib
 					foreach (T r in childHolder.Children.Gather(selector))
 						yield return r;
 		}
-		//sadly 100% copied from above, subtract the "?" oh gee.
+		// sadly 100% copied from above, subtract the "?" oh gee.
 		public IEnumerable<T> Gather<T>(Func<IQueryHolder, T> selector) where T : class
 		{
 			if (selector(parent) is T result)
@@ -311,7 +311,7 @@ namespace TD_Find_Lib
 
 			foreach (var query in queries)
 				if (query is IQueryHolder childHolder)
-					childHolder.Children.ForEach(action); //handles calling on itself
+					childHolder.Children.ForEach(action); // handles calling on itself
 		}
 
 		// Do action on all ThingQuery
@@ -322,8 +322,8 @@ namespace TD_Find_Lib
 			foreach (var query in queries)
 			{
 				if (query is IQueryHolder childHolder)
-					childHolder.Children.ForEach(action); //handles calling on itself
-				else //just a query then
+					childHolder.Children.ForEach(action); // handles calling on itself
+				else // just a query then
 					action(query);
 			}
 		}
@@ -350,7 +350,7 @@ namespace TD_Find_Lib
 						if (draggedQuery == ancestor)
 							return;
 
-					newHolder = holder; //todo: abort early?
+					newHolder = holder; // todo: abort early?
 				}
 			});
 
@@ -368,7 +368,7 @@ namespace TD_Find_Lib
 			}
 		}
 
-		//Draw queries completely, in a rect
+		// Draw queries completely, in a rect
 		public bool DrawQueriesInRect(Rect listRect, bool locked, ref Vector2 scrollPositionFilt, ref float scrollHeight)
 		{
 			Listing_StandardIndent listing = new()
@@ -457,9 +457,9 @@ namespace TD_Find_Lib
 		public static void DrawMouseAttachedQuery(ThingQuery dragQuery, float width)
 		{
 			Vector2 mousePositionOffset = Event.current.mousePosition + Vector2.one * 12;
-			Rect dragRect = new(mousePositionOffset, new(width, Text.LineHeight + 2));//not sure where the constant for listing.verticalSpacing is
+			Rect dragRect = new(mousePositionOffset, new(width, Text.LineHeight + 2));// not sure where the constant for listing.verticalSpacing is
 
-			//Same id 34003428 as GenUI.DrawMouseAttachment
+			// Same id 34003428 as GenUI.DrawMouseAttachment
 			Find.WindowStack.ImmediateWindow(34003428, dragRect, WindowLayer.Super,
 				() => dragQuery.DrawRow(dragRect.AtZero()),
 				doBackground: false, absorbInputAroundWindow: false, 0f);
@@ -535,43 +535,146 @@ namespace TD_Find_Lib
 				}
 
 				default:
-					return null; //don't do this though
+					return null; // don't do this though
 			}
 		}
 
 
 		// APPLY THE QUERIES!
-		public bool AppliesTo(Thing t) =>
-			matchAllQueries ? queries.All(f => !f.Enabled || f.AppliesTo(t)) :
-				queries.AnyX(f => f.Enabled && f.AppliesTo(t), anyMin);
+		/// <summary>
+		/// Evaluates whether the specified thing satisfies the query hierarchy.
+		/// Employs direct indexed iteration with short-circuiting and pruning to eliminate delegate allocations.
+		/// </summary>
+		/// <param name="t">The candidate thing to test.</param>
+		/// <returns><c>true</c> if the thing satisfies the configured queries; otherwise, <c>false</c>.</returns>
+		/// <remarks>
+		/// <para>Time Complexity: In ALL mode, best-case O(1) upon first failing enabled query; worst-case O(K).
+		/// In ANY mode, best-case O(1) upon meeting threshold count or pruning early; worst-case O(K).</para>
+		/// <para>Space Complexity: O(1) auxiliary space with zero heap allocations.</para>
+		/// </remarks>
+		public bool AppliesTo(Thing t)
+		{
+			int count = queries.Count;
+			if (count == 0)
+				return matchAllQueries;
+
+			if (matchAllQueries)
+			{
+				for (int i = 0; i < count; i++)
+				{
+					ThingQuery q = queries[i];
+					if (q.Enabled && !q.AppliesTo(t))
+						return false;
+				}
+				return true;
+			}
+			else
+			{
+				int target = anyMin <= 0 ? 1 : anyMin;
+				int matched = 0;
+				for (int i = 0; i < count; i++)
+				{
+					ThingQuery q = queries[i];
+					if (q.Enabled && q.AppliesTo(t))
+					{
+						if (++matched == target)
+							return true;
+					}
+
+					// Early pruning: cannot satisfy target with remaining queries
+					if (matched + (count - 1 - i) < target)
+						return false;
+				}
+				return false;
+			}
+		}
 
 
 		// Apply to a list of things
 		private static List<Thing> _newFilteredThings = new();
 		private static List<ThingQuery> _enabledQueries = new();
+
+		/// <summary>
+		/// Filters a list of things in-place or via buffer swap against the held query hierarchy.
+		/// Optimizes execution tick performance by avoiding LINQ allocations, short-circuiting empty result sets,
+		/// and applying remaining-quota branch pruning.
+		/// </summary>
+		/// <param name="newListedThings">The candidate thing collection, replaced with the filtered result.</param>
+		/// <remarks>
+		/// <para>
+		/// Time Complexity: In ALL mode, O(Sum(N_i * C_i)) where N_i decreases monotonically; terminates immediately
+		/// in O(1) once any intermediate query reduces the candidate set to zero.
+		/// In ANY mode, O(N * K) worst-case with early inner break upon satisfying the threshold count.
+		/// </para>
+		/// <para>Space Complexity: O(1) auxiliary heap allocations via reusable static buffer collections.</para>
+		/// </remarks>
 		public void Filter(ref List<Thing> newListedThings)
 		{
-			_enabledQueries.AddRange(queries.Where(q => q.Enabled));
+			if (newListedThings.Count == 0)
+				return;
+
+			_enabledQueries.Clear();
+			int queryCount = queries.Count;
+			for (int i = 0; i < queryCount; i++)
+			{
+				ThingQuery q = queries[i];
+				if (q.Enabled)
+					_enabledQueries.Add(q);
+			}
+
+			int enabledCount = _enabledQueries.Count;
+			if (enabledCount == 0)
+			{
+				// If no queries are enabled:
+				// In matchAllQueries, no filter applied (all candidates preserved).
+				// In ANY mode, no active matching condition exists, so result is empty.
+				if (!matchAllQueries)
+					newListedThings.Clear();
+				return;
+			}
 
 			if (matchAllQueries)
 			{
-				// ALL
-				foreach (ThingQuery query in _enabledQueries)
+				// ALL: Cascade filters through enabled queries
+				for (int i = 0; i < enabledCount; i++)
 				{
-					// Clears newQueriedThings, fills with newListedThings which pass the query.
+					ThingQuery query = _enabledQueries[i];
 					query.Apply(newListedThings, _newFilteredThings);
-
-					// newQueriedThings is now the list of things ; swap them
 					(newListedThings, _newFilteredThings) = (_newFilteredThings, newListedThings);
+
+					// Early exit: if intermediate list becomes empty, subsequent filters are no-ops
+					if (newListedThings.Count == 0)
+						break;
 				}
 			}
 			else
 			{
-				// ANY
+				// ANY: Filter items satisfying anyMin matching queries
 				_newFilteredThings.Clear();
-				foreach (Thing thing in newListedThings)
-					if (_enabledQueries.AnyX(f => f.AppliesTo(thing), anyMin))
-						_newFilteredThings.Add(thing);
+				int target = anyMin <= 0 ? 1 : anyMin;
+				int itemCount = newListedThings.Count;
+
+				for (int i = 0; i < itemCount; i++)
+				{
+					Thing thing = newListedThings[i];
+					int matchCount = 0;
+
+					for (int j = 0; j < enabledCount; j++)
+					{
+						if (_enabledQueries[j].AppliesTo(thing))
+						{
+							if (++matchCount == target)
+							{
+								_newFilteredThings.Add(thing);
+								break;
+							}
+						}
+
+						// Pruning: if remaining enabled queries cannot reach target
+						if (matchCount + (enabledCount - 1 - j) < target)
+							break;
+					}
+				}
 
 				(newListedThings, _newFilteredThings) = (_newFilteredThings, newListedThings);
 			}

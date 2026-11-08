@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Verse;
 
 namespace TD_Find_Lib
@@ -20,15 +19,23 @@ namespace TD_Find_Lib
 		/// <inheritdoc />
 		public void GatherThings(Map map, SearchListType listType, List<Thing> outList, bool isGodMode)
 		{
-			Func<Thing, bool> valid = isGodMode ? null : t => ThingQuery.ValidDef(t.def) && !t.Position.Fogged(map);
-
 			if (listType.HasFlag(SearchListType.All))
 			{
-				outList.AddRange(map.listerThings.AllThings.MaybeWhere(valid));
+				ThingSourceGatherUtility.AppendFiltered(
+					map.listerThings.AllThings,
+					outList,
+					map,
+					isGodMode,
+					isGodMode ? null : t => ThingQuery.ValidDef(t.def));
 			}
 			else if (listType.HasFlag(SearchListType.Selectable))
 			{
-				outList.AddRange(map.listerThings.AllThings.Where(t => t.def.selectable).MaybeWhere(valid));
+				ThingSourceGatherUtility.AppendFiltered(
+					map.listerThings.AllThings,
+					outList,
+					map,
+					isGodMode,
+					isGodMode ? (t => t.def.selectable) : (t => t.def.selectable && ThingQuery.ValidDef(t.def)));
 			}
 		}
 	}

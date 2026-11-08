@@ -21,21 +21,31 @@ namespace TD_Find_Lib
 		/// <inheritdoc />
 		public void GatherThings(Map map, SearchListType listType, List<Thing> outList, bool isGodMode)
 		{
-			Func<Thing, bool> visible = isGodMode ? null : t => !t.Position.Fogged(map);
-
 			if (listType.HasFlag(SearchListType.Haulables))
 			{
-				outList.AddRange(map.listerHaulables.ThingsPotentiallyNeedingHauling().MaybeWhere(visible));
+				ThingSourceGatherUtility.AppendFiltered(
+					map.listerHaulables.ThingsPotentiallyNeedingHauling(),
+					outList,
+					map,
+					isGodMode);
 			}
 
 			if (listType.HasFlag(SearchListType.Mergables))
 			{
-				outList.AddRange(map.listerMergeables.ThingsPotentiallyNeedingMerging().MaybeWhere(visible));
+				ThingSourceGatherUtility.AppendFiltered(
+					map.listerMergeables.ThingsPotentiallyNeedingMerging(),
+					outList,
+					map,
+					isGodMode);
 			}
 
 			if (listType.HasFlag(SearchListType.FilthInHomeArea))
 			{
-				outList.AddRange(map.listerFilthInHomeArea.FilthInHomeArea.MaybeWhere(visible));
+				ThingSourceGatherUtility.AppendFiltered(
+					map.listerFilthInHomeArea.FilthInHomeArea,
+					outList,
+					map,
+					isGodMode);
 			}
 		}
 	}

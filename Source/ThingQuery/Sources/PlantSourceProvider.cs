@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Verse;
 
 namespace TD_Find_Lib
@@ -20,10 +19,12 @@ namespace TD_Find_Lib
 		/// <inheritdoc />
 		public void GatherThings(Map map, SearchListType listType, List<Thing> outList, bool isGodMode)
 		{
-			Func<Thing, bool> visible = isGodMode ? null : t => !t.Position.Fogged(map);
-			outList.AddRange(map.listerThings.ThingsInGroup(ThingRequestGroup.Plant)
-				.Where(t => t.def.selectable)
-				.MaybeWhere(visible));
+			ThingSourceGatherUtility.AppendFiltered(
+				map.listerThings.ThingsInGroup(ThingRequestGroup.Plant),
+				outList,
+				map,
+				isGodMode,
+				t => t.def.selectable);
 		}
 	}
 }

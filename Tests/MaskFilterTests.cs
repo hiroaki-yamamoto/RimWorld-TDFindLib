@@ -1,12 +1,14 @@
 using System;
+using System.Collections.Generic;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TD_Find_Lib;
+using Verse;
 
 namespace TD_Find_Lib.Tests
 {
 	/// <summary>
 	/// Unit test suite verifying <see cref="MaskFilter{T, TGroup}"/> implementations,
-	/// specifically bitmask operations in <see cref="MaskFilterEnum{T}"/>.
+	/// including bitmask operations in <see cref="MaskFilterEnum{T}"/> and subset logic in <see cref="MaskFilterDef{T}"/>.
 	/// </summary>
 	[TestClass]
 	public class MaskFilterTests
@@ -19,6 +21,15 @@ namespace TD_Find_Lib.Tests
 			Write = 2,
 			Execute = 4,
 			Admin = 8
+		}
+
+		private class TestDef : Def
+		{
+			public TestDef(string defName, string label)
+			{
+				this.defName = defName;
+				this.label = label;
+			}
 		}
 
 		/// <summary>
@@ -104,6 +115,64 @@ namespace TD_Find_Lib.Tests
 			clone.AddMust(TestPermissions.Admin);
 			Assert.IsTrue(clone.MustContains(TestPermissions.Admin));
 			Assert.IsFalse(original.MustContains(TestPermissions.Admin));
+		}
+
+		/// <summary>
+		/// Verifies that <see cref="MaskFilterDef{T}.AppliesTo(List{T})"/> evaluates subset containment,
+		/// exclusions, and pigeonhole short-circuiting correctly.
+		/// </summary>
+		[TestMethod]
+		public void MaskFilterDef_AppliesTo_EvaluatesSubsetsAndPigeonholeCorrectly()
+		{
+			TestDef defA = new("DefA", "Alpha");
+			TestDef defB = new("DefB", "Beta");
+			TestDef defC = new("DefC", "Gamma");
+
+			MaskFilterDef<TestDef> filter = new(d => d.defName.Length);
+
+			// Empty filter matches any group
+			Assert.IsTrue(filter.AppliesTo(new List<TestDef> { defA, defB }));
+			Assert.IsTrue(filter.AppliesTo(new List<TestDef>()));
+			Assert.IsTrue(filter.AppliesTo(null));
+
+			// Must have DefA
+			filter.AddMust(defA);
+			Assert.IsTrue(filter.AppliesTo(new List<TestDef> { defA, defB }));
+			Assert.IsTrue(filter.AppliesTo(new List<TestDef> { defA }));
+			Assert.IsFalse(filter.AppliesTo(new List<TestDef> { defB, defC }));
+			Assert.IsFalse(filter.AppliesTo(new List<TestDef>()));
+			Assert.IsFalse(filter.AppliesTo(null));
+
+			// Pigeonhole early exit: mustHave count (2) > candidate count (1)
+			filter.AddMust(defB);
+			Assert.IsFalse(filter.AppliesTo(new List<TestDef> { defA }), "Pigeonhole principle should reject candidate with fewer elements than required.");
+			Assert.IsTrue(filter.AppliesTo(new List<TestDef> { defA, defB, defC }));
+
+			// Prohibit DefC
+			filter.AddCant(defC);
+			Assert.IsTrue(filter.AppliesTo(new List<TestDef> { defA, defB }));
+			Assert.IsFalse(filter.AppliesTo(new List<TestDef> { defA, defB, defC }), "Candidate containing prohibited def must fail.");
+		}
+
+		/// <summary>
+		/// Verifies that cloning a <see cref="MaskFilterDef{T}"/> creates an independent deep copy.
+		/// </summary>
+		[TestMethod]
+		public void MaskFilterDef_Clone_CreatesIndependentCopy()
+		{
+			TestDef defA = new("DefA", "Alpha");
+			TestDef defB = new("DefB", "Beta");
+
+			MaskFilterDef<TestDef> original = new();
+			original.AddMust(defA);
+
+			var clone = (MaskFilterDef<TestDef>)original.Clone();
+			clone.AddMust(defB);
+
+			Assert.IsTrue(original.MustContains(defA));
+			Assert.IsFalse(original.MustContains(defB));
+			Assert.IsTrue(clone.MustContains(defA));
+			Assert.IsTrue(clone.MustContains(defB));
 		}
 	}
 }

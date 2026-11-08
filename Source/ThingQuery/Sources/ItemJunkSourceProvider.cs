@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Verse;
 
 namespace TD_Find_Lib
@@ -20,22 +19,31 @@ namespace TD_Find_Lib
 		/// <inheritdoc />
 		public void GatherThings(Map map, SearchListType listType, List<Thing> outList, bool isGodMode)
 		{
-			Func<Thing, bool> visible = isGodMode ? null : t => !t.Position.Fogged(map);
-
 			// Both Items and Junk specified: haulable ever
 			if (listType.HasFlag(SearchListType.Items | SearchListType.Junk))
 			{
-				outList.AddRange(map.listerThings.ThingsInGroup(ThingRequestGroup.HaulableEver).MaybeWhere(visible));
+				ThingSourceGatherUtility.AppendFiltered(
+					map.listerThings.ThingsInGroup(ThingRequestGroup.HaulableEver),
+					outList,
+					map,
+					isGodMode);
 			}
 			else if (listType.HasFlag(SearchListType.Items))
 			{
-				outList.AddRange(map.listerThings.ThingsInGroup(ThingRequestGroup.HaulableAlways).MaybeWhere(visible));
+				ThingSourceGatherUtility.AppendFiltered(
+					map.listerThings.ThingsInGroup(ThingRequestGroup.HaulableAlways),
+					outList,
+					map,
+					isGodMode);
 			}
 			else if (listType.HasFlag(SearchListType.Junk))
 			{
-				outList.AddRange(map.listerThings.ThingsInGroup(ThingRequestGroup.HaulableEver)
-					.Where(t => !t.def.alwaysHaulable)
-					.MaybeWhere(visible));
+				ThingSourceGatherUtility.AppendFiltered(
+					map.listerThings.ThingsInGroup(ThingRequestGroup.HaulableEver),
+					outList,
+					map,
+					isGodMode,
+					t => !t.def.alwaysHaulable);
 			}
 		}
 	}

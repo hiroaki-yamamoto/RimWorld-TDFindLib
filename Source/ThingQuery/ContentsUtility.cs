@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -21,15 +21,28 @@ namespace TD_Find_Lib
 			true;
 
 		private static List<Thing> _allKnownThingsList = new();
+
+		/// <summary>
+		/// Recursively gathers all known things inside the specified container, excluding corpses and minified things.
+		/// Performs single-pass indexing to avoid LINQ iterator allocations.
+		/// </summary>
+		/// <param name="holder">The container holder to inspect.</param>
+		/// <param name="outThings">The output list receiving discovered items.</param>
 		public static void AddAllKnownThingsInside(IThingHolder holder, List<Thing> outThings)
 		{
-			//outThings would get cleared inside so can't be added to directly
+			// outThings would get cleared inside so can't be added to directly
 			ThingOwnerUtility.GetAllThingsRecursively(holder, _allKnownThingsList, true, DebugSettings.godMode ? null : CanPeekInventory);
-			outThings.AddRange(_allKnownThingsList.Where(thing => {
-				var parentHolder = thing.ParentHolder;
+			int count = _allKnownThingsList.Count;
+			for (int i = 0; i < count; i++)
+			{
+				Thing thing = _allKnownThingsList[i];
+				IThingHolder parentHolder = thing.ParentHolder;
 
-				return parentHolder is not Corpse && parentHolder is not MinifiedThing;
-			}));
+				if (parentHolder is not Corpse && parentHolder is not MinifiedThing)
+				{
+					outThings.Add(thing);
+				}
+			}
 		}
 
 		// I assume you won't ask about fogged things, or tradeships
@@ -40,10 +53,10 @@ namespace TD_Find_Lib
 
 		private static bool CanPeekMap(Map map, object obj)
 		{
-			//Let's not look at tradeships
+			// Let's not look at tradeships
 			if (obj is TradeShip) return false;
 
-			//After this, godmode can peek in
+			// After this, godmode can peek in
 			if (DebugSettings.godMode) return true;
 
 			// Can't list what you don't know

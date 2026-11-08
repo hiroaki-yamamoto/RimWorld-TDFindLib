@@ -286,6 +286,70 @@ namespace TD_Find_Lib.Tests
 			Assert.AreEqual(1, original.Children.queries.Count);
 		}
 
+		/// <summary>
+		/// Verifies that in ALL mode, when an intermediate filter reduces the candidate list to zero,
+		/// subsequent expensive queries are short-circuited and not evaluated.
+		/// </summary>
+		[TestMethod]
+		public void HeldQueries_Filter_MatchAll_EarlyExitWhenListBecomesEmpty()
+		{
+			// Arrange
+			QueryHolder holder = new();
+			holder.MatchAllQueries = true;
+
+			int evaluatedCountSecond = 0;
+			int evaluatedCountThird = 0;
+
+			// First query rejects everything
+			TestQuery q1 = new() { Evaluator = _ => false };
+			TestQuery q2 = new() { Evaluator = _ => { evaluatedCountSecond++; return true; } };
+			TestQuery q3 = new() { Evaluator = _ => { evaluatedCountThird++; return true; } };
+
+			holder.Children.Add(q1);
+			holder.Children.Add(q2);
+			holder.Children.Add(q3);
+
+			List<Thing> candidates = new()
+			{
+				new Thing { thingIDNumber = 1 },
+				new Thing { thingIDNumber = 2 }
+			};
+
+			// Act
+			holder.Filter(ref candidates);
+
+			// Assert
+			Assert.AreEqual(0, candidates.Count, "All candidates should be filtered out by q1.");
+			Assert.AreEqual(0, evaluatedCountSecond, "q2 should not be evaluated because list became empty early.");
+			Assert.AreEqual(0, evaluatedCountThird, "q3 should not be evaluated because list became empty early.");
+		}
+
+		/// <summary>
+		/// Verifies boundary condition behaviors when no enabled queries are present.
+		/// </summary>
+		[TestMethod]
+		public void HeldQueries_EmptyQueries_BoundaryBehaviors()
+		{
+			// Arrange
+			QueryHolder holderAll = new() { MatchAllQueries = true };
+			QueryHolder holderAny = new() { MatchAllQueries = false };
+
+			Thing dummy = new() { thingIDNumber = 1 };
+			List<Thing> listAll = new() { dummy };
+			List<Thing> listAny = new() { dummy };
+
+			// AppliesTo
+			Assert.IsTrue(holderAll.AppliesTo(dummy), "Empty queries in ALL mode means no restrictions (true).");
+			Assert.IsFalse(holderAny.AppliesTo(dummy), "Empty queries in ANY mode means nothing matches (false).");
+
+			// Filter
+			holderAll.Filter(ref listAll);
+			Assert.AreEqual(1, listAll.Count, "Empty queries in ALL mode should preserve all candidate items.");
+
+			holderAny.Filter(ref listAny);
+			Assert.AreEqual(0, listAny.Count, "Empty queries in ANY mode should clear candidate items.");
+		}
+
 		#endregion
 	}
 }

@@ -20,11 +20,14 @@ namespace TD_Find_Lib
 		/// <inheritdoc />
 		public void GatherThings(Map map, SearchListType listType, List<Thing> outList, bool isGodMode)
 		{
-			Func<Thing, bool> visible = isGodMode ? null : t => !t.Position.Fogged(map);
+			List<Thing> holders = map.listerThings.ThingsInGroup(ThingRequestGroup.ThingHolder);
+			if (holders == null || holders.Count == 0) return;
 
-			foreach (Thing t in map.listerThings.ThingsInGroup(ThingRequestGroup.ThingHolder).MaybeWhere(visible))
+			int count = holders.Count;
+			for (int i = 0; i < count; i++)
 			{
-				if (t is IThingHolder holder)
+				Thing t = holders[i];
+				if ((isGodMode || !t.Position.Fogged(map)) && t is IThingHolder holder)
 				{
 					ContentsUtility.AddAllKnownThingsInside(holder, outList);
 				}
