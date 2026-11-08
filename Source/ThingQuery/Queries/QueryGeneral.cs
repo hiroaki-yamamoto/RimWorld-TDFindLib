@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using System.Text;
 using System.Threading.Tasks;
 using HarmonyLib;
@@ -34,7 +33,7 @@ namespace TD_Find_Lib
 
 			if (Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Tab
 				&& GUI.GetNameOfFocusedControl() == $"THING_QUERY_NAME_INPUT{id}")
-					Event.current.Use();
+				Event.current.Use();
 
 			Rect resetRect = rect.RightPartPixels(rect.height);
 			rect.width -= resetRect.width + WidgetRow.DefaultGap;
@@ -105,7 +104,7 @@ namespace TD_Find_Lib
 			// Raw Resources
 			if (ThingCategoryDefOf.ResourcesRaw.ContainedInThisOrDescendant(leftDef))
 				return ThingCategoryDefOf.ResourcesRaw;
-			
+
 			// Manufactured
 			if (ThingCategoryDefOf.Manufactured.ContainedInThisOrDescendant(leftDef))
 				return ThingCategoryDefOf.Manufactured;
@@ -129,7 +128,7 @@ namespace TD_Find_Lib
 			ThingQueryAccessibleCategory.CategoryFor(def);
 
 		public override bool AppliesDirectly2(Thing thing) =>
-			extraOption == 1 ? LeavingsFor(thing).Any() : 
+			extraOption == 1 ? LeavingsFor(thing).Any() :
 			LeavingsFor(thing).Any(def => def == sel);
 
 
@@ -137,14 +136,14 @@ namespace TD_Find_Lib
 		// Plus MedicalRecipesUtility.SpawnThingsFromHediffs
 		private static List<Hediff_AddedPart> _hediffAdded = new();
 		public static IEnumerable<ThingDef> LeavingsFor(Thing thing)
-		{ 
+		{
 			// Surgery removable (don't bother with harvest as those are expected to stay)
-			if(thing is Pawn pawn)
+			if (thing is Pawn pawn)
 			{
 				pawn.health.hediffSet.GetHediffs(ref _hediffAdded, h => h.def.spawnThingOnRemoved is ThingDef);
 
 				foreach (Hediff_AddedPart hediff in _hediffAdded)
-			// presumably there's a recipe to access this spawnThingOnRemoved 		{
+					// presumably there's a recipe to access this spawnThingOnRemoved 		{
 					yield return hediff.def.spawnThingOnRemoved;
 			}
 
@@ -162,17 +161,17 @@ namespace TD_Find_Lib
 
 			// Smelted/Deconstructed/Killed
 			bool smeltable = (stuff == null ? def.PotentiallySmeltable : (def.smeltable && stuff.smeltable));
-			if (smeltable || 
+			if (smeltable ||
 				(def.building != null && def.building.deconstructible && def.resourcesFractionWhenDeconstructed > 0) ||
 				def.leaveResourcesWhenKilled)
 			{
 				if (def.CostList != null)
 					foreach (var d in def.CostList)
-						if (!d.thingDef.intricate)	//Clever
+						if (!d.thingDef.intricate)  //Clever
 							yield return d.thingDef;
 
 				if (stuff == null)
-					foreach (var d in GenStuff.AllowedStuffsFor(def))	// Eh, todo: not unsmeltable if only smeltable?
+					foreach (var d in GenStuff.AllowedStuffsFor(def)) // Eh, todo: not unsmeltable if only smeltable?
 						yield return d;
 				else
 					yield return stuff;
@@ -183,12 +182,12 @@ namespace TD_Find_Lib
 						yield return d.thingDef;
 			}
 
-			
+
 			// Butchered. Actually skip this for stone blocks.
-			if (def.butcherProducts != null && (def.thingCategories == null || !def.thingCategories.Contains( ThingCategoryDefOf.StoneChunks)))
+			if (def.butcherProducts != null && (def.thingCategories == null || !def.thingCategories.Contains(ThingCategoryDefOf.StoneChunks)))
 				foreach (var d in def.butcherProducts)
 					yield return d.thingDef;
-			
+
 
 			/*
 			 * Use Meat/Leather filters
@@ -203,7 +202,7 @@ namespace TD_Find_Lib
 
 			/*
 			 * Use the minable filter instead.
-			 * A mineable object's only purpose is to be mined, 
+			 * A mineable object's only purpose is to be mined,
 			 * whereas this filter is for "accessible" but not exactly "inevitable" things
 			// Mined
 			if (def.building?.mineableThing is ThingDef productDef)
@@ -240,7 +239,7 @@ namespace TD_Find_Lib
 			leavingDefs.AddRange(
 				DefDatabase<HediffDef>.AllDefsListForReading
 				.Where(def => def.hediffClass == typeof(Hediff_AddedPart) && def.spawnThingOnRemoved is ThingDef)
-				.Select(def =>  def.spawnThingOnRemoved));
+				.Select(def => def.spawnThingOnRemoved));
 		}
 		public override IEnumerable<ThingDef> AllOptions() => leavingDefs;
 		public override IEnumerable<ThingDef> AvailableOptions() =>
@@ -279,20 +278,20 @@ namespace TD_Find_Lib
 			return sel switch
 			{
 				Designator_PlantsHarvestWood harvestWood => thing is Plant plant &&
-				                                            harvestWood.RemoveAllDesignationsAffects(plant) &&
-				                                            IsDesignated(thing),
+																										harvestWood.RemoveAllDesignationsAffects(plant) &&
+																										IsDesignated(thing),
 
-				Designator_PlantsHarvest harvest => thing is Plant plant && 
-				                                    harvest.RemoveAllDesignationsAffects(plant) &&
-				                                    IsDesignated(thing),
+				Designator_PlantsHarvest harvest => thing is Plant plant &&
+																						harvest.RemoveAllDesignationsAffects(plant) &&
+																						IsDesignated(thing),
 
 				Designator_Smooth => IsDesignated(thing, DesignationDefOf.SmoothFloor) ||
-				                     IsDesignated(thing, DesignationDefOf.SmoothWall),
+														 IsDesignated(thing, DesignationDefOf.SmoothWall),
 
 				Designator_ExtractTree => IsDesignated(thing, DesignationDefOf.ExtractTree),
 				Designator_ExtractSkull => IsDesignated(thing, DesignationDefOf.ExtractSkull),
 				Designator_RemovePaint => IsDesignated(thing, DesignationDefOf.RemovePaintBuilding) ||
-				                          IsDesignated(thing, DesignationDefOf.RemovePaintFloor),
+																	IsDesignated(thing, DesignationDefOf.RemovePaintFloor),
 
 				_ => IsDesignated(thing)
 			};
@@ -349,7 +348,7 @@ namespace TD_Find_Lib
 
 		protected override string MakeSaveName() => sel?.GetType().FullName ?? SaveLoadXmlConstants.IsNullAttributeName;
 
-		protected override Designator ResolveRef(Map map) => 
+		protected override Designator ResolveRef(Map map) =>
 			AllOptions().FirstOrDefault(x => x.GetType().FullName == selName);
 
 		private bool IsDesignatorValid(Designator designator)
@@ -503,18 +502,18 @@ namespace TD_Find_Lib
 		public override IEnumerable<ThingDef> AllOptions() => allHarvests;
 		public override IEnumerable<ThingDef> AvailableOptions() =>
 			ContentsUtility.AvailableInGame(t => (t as Plant)?.def.plant.harvestedThingDef);
-			/* This is marginally better but inconsistent and a bunch of repeated code
-			 * just to save time using ThingRequestGroup.HarvestablePlant instead of all items
-		{
-			HashSet<ThingDef> available = new HashSet<ThingDef>();
-			foreach (Map map in Find.Maps)
-				foreach (Thing t in map.listerThings.ThingsInGroup(ThingRequestGroup.HarvestablePlant))
-					if ((t as Plant)?.def.plant.harvestedThingDef is ThingDef harvestDef)
-						available.Add(harvestDef);
+		/* This is marginally better but inconsistent and a bunch of repeated code
+		 * just to save time using ThingRequestGroup.HarvestablePlant instead of all items
+	{
+		HashSet<ThingDef> available = new HashSet<ThingDef>();
+		foreach (Map map in Find.Maps)
+			foreach (Thing t in map.listerThings.ThingsInGroup(ThingRequestGroup.HarvestablePlant))
+				if ((t as Plant)?.def.plant.harvestedThingDef is ThingDef harvestDef)
+					available.Add(harvestDef);
 
-			return available;
-		}
-			*/
+		return available;
+	}
+		*/
 
 		public override bool Ordered => true;
 		public override ThingDef IconDefFor(ThingDef def) => def;//duh;
@@ -636,7 +635,7 @@ namespace TD_Find_Lib
 	{
 		public override bool AppliesDirectlyTo(Thing thing) =>
 			sel switch
-			{	
+			{
 				ListCategory.Person => thing is Pawn person && !person.AnimalOrWildMan(),
 				ListCategory.Animal => thing is Pawn animal && animal.AnimalOrWildMan(),
 				ListCategory.Item => thing.def.alwaysHaulable,
@@ -725,7 +724,7 @@ namespace TD_Find_Lib
 		static ThingQueryApparelCoverage()
 		{
 			HashSet<BodyPartGroupDef> apparelCoveredParts = new();
-			foreach(ThingDef def in DefDatabase<ThingDef>.AllDefsListForReading)
+			foreach (ThingDef def in DefDatabase<ThingDef>.AllDefsListForReading)
 			{
 				if (def.apparel?.bodyPartGroups is List<BodyPartGroupDef> parts)
 					apparelCoveredParts.AddRange(parts);
@@ -856,7 +855,7 @@ namespace TD_Find_Lib
 
 		public override int ExtraOptionsCount => DefDatabase<StuffCategoryDef>.DefCount + 1;
 		public override string NameForExtra(int ex) =>
-			ex == 1 ? "TD.AnyOption".Translate():
+			ex == 1 ? "TD.AnyOption".Translate() :
 			DefDatabase<StuffCategoryDef>.AllDefsListForReading[ex - 2]?.LabelCap;
 
 		public override ThingDef IconDefFor(ThingDef def) => def;//duh
@@ -870,9 +869,9 @@ namespace TD_Find_Lib
 		static ThingQueryMissingBodyPart()
 		{
 			multiParts = new();
-			foreach(BodyPartDef part in DefDatabase<BodyPartDef>.AllDefsListForReading)
+			foreach (BodyPartDef part in DefDatabase<BodyPartDef>.AllDefsListForReading)
 			{
-				foreach(BodyDef body in DefDatabase<BodyDef>.AllDefsListForReading)
+				foreach (BodyDef body in DefDatabase<BodyDef>.AllDefsListForReading)
 				{
 					if (body.GetPartsWithDef(part).Count > 1)
 					{
@@ -924,7 +923,7 @@ namespace TD_Find_Lib
 
 		protected override void PostChosen()
 		{
-			if(multiParts!.Contains(sel))
+			if (multiParts!.Contains(sel))
 				filterType = default;
 		}
 
@@ -955,7 +954,7 @@ namespace TD_Find_Lib
 
 			if (extraOption == 0 && sel != null)
 			{
-				if(multiParts.Contains(sel))
+				if (multiParts.Contains(sel))
 					changed |= row.ButtonCycleEnum(ref filterType);
 			}
 
@@ -1083,7 +1082,7 @@ namespace TD_Find_Lib
 		}
 	}
 
-	
+
 	//ThingQueryThingDef helper class for category
 	public class ThingQueryThingDefCategory : ThingQueryCategorizedDropdownHelper<ThingDef, string, ThingQueryThingDef, ThingQueryThingDefCategory>
 	{
@@ -1131,7 +1130,7 @@ namespace TD_Find_Lib
 			{
 				if (def.race?.FleshType == FleshTypeDefOf.Mechanoid)
 				{
-					if(def.race.IsWorkMech)
+					if (def.race.IsWorkMech)
 						return "TD.WorkMechanoid".Translate();
 					else
 						return "MechsSection".Translate();
@@ -1146,7 +1145,7 @@ namespace TD_Find_Lib
 			// Buildings
 			if (typeof(Building).IsAssignableFrom(def.thingClass))
 			{
-				if(typeof(IThingHolder).IsAssignableFrom(def.thingClass))
+				if (typeof(IThingHolder).IsAssignableFrom(def.thingClass))
 					return "TD.ContainerBuildings".Translate();
 
 				// Other uncategorized buildings
@@ -1178,8 +1177,8 @@ namespace TD_Find_Lib
 		public override void ExposeData()
 		{
 			base.ExposeData();
-			
-			if(Scribe.mode != LoadSaveMode.Saving || sel?.stackLimit > 1)
+
+			if (Scribe.mode != LoadSaveMode.Saving || sel?.stackLimit > 1)
 				Scribe_Values.Look(ref stackRange.range, "stackRange");
 		}
 		protected override ThingQuery Clone()
@@ -1367,7 +1366,7 @@ namespace TD_Find_Lib
 
 			if (Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Tab
 				 && (GUI.GetNameOfFocusedControl() == controlNameL || GUI.GetNameOfFocusedControl() == controlNameR))
-					Event.current.Use();
+				Event.current.Use();
 
 
 
@@ -1407,7 +1406,7 @@ namespace TD_Find_Lib
 	/*
 	 * Aborting this attempt at a filter for items that match Alerts
 	 * Labels were not easy to get, they were untranslated if expansions weren't active, ugh.
-	 * 
+	 *
 	public class ThingQueryAlert : ThingQueryDropDown<Type>
 	{
 		Alert alert;
@@ -1485,7 +1484,7 @@ namespace TD_Find_Lib
 				return Find.Alerts.activeAlerts.Select(a => a.GetType()).Where(ValidAlert);
 
 			return alertTypes;
-		}		
+		}
 		// Alert_ActionDelay are silly alerts, let's not go there (and their labels give nullrefs when inactive)
 	}*/
 
@@ -1509,7 +1508,7 @@ namespace TD_Find_Lib
 		public override bool AppliesDirectlyTo(Thing t)
 		{
 			var reservations = t.MapHeld?.reservationManager.ReservationsReadOnly;
-			if (reservations == null)	return false;
+			if (reservations == null) return false;
 
 
 			foreach (var res in reservations)
