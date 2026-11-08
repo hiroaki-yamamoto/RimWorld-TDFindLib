@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Reflection;
 using System.Collections.Generic;
 using System.Linq;
@@ -11,7 +11,7 @@ using TD_Find_Lib.Compat;
 
 namespace TD_Find_Lib
 {
-	// Create a ThingQuery in code wth ThingQueryMaker.MakeQuery<ThingQueryWhatever>();
+	// Create a ThingQuery in code with ThingQueryMaker.MakeQuery<ThingQueryWhatever>();
 
 	[StaticConstructorOnStartup]
 	public static class ThingQueryMaker
@@ -29,17 +29,10 @@ namespace TD_Find_Lib
 
 		public static ThingQuery MakeQuery(ThingQueryDef def)
 		{
-			if (Find.WindowStack != null &&
-				def.queryClass == typeof(ThingQueryCustom) && !Mod.settings.warnedCustom)
+			if (def.queryClass == typeof(ThingQueryCustom))
 			{
-				// If no stack, this is loading, no need to warn
-
-				Mod.settings.warnedCustom = true;
-				Mod.settings.Write();
-
-				Find.WindowStack.Add(new Dialog_MessageBox("TD.WarnCustom".Translate()));
+				TutorialNotificationService.CheckAndShowCustomQueryWarning();
 			}
-
 
 			ThingQuery query = (ThingQuery)Activator.CreateInstance(def.queryClass);
 			query.def = def;

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -7,73 +7,105 @@ using RimWorld;
 
 namespace TD_Find_Lib
 {
-	// QuerySearch is the class to do a TDFindLib Thing Query Search, 
-	// There's a few parts:
-	// - The SearchListType narrows the basic type of thing you're searching
-	// - The ThingQueries (the bulk of the lib) are countless options
-	//    to select from every detail about a thing.
-	// - And then, which map/maps to run the search on.
-
-	// If you provide your own list of things, use QueryHolder.
-
-
-	// SearchListType:
-	// What basic type of thing are you searching.
+	/// <summary>
+	/// Bitwise flags representing the broad categories of things to search across a map.
+	/// </summary>
 	[Flags]
 	public enum SearchListType
 	{
-		Selectable = 1,	// Known as "Map", requires processing on All things.
+		/// <summary>Selectable things across the map.</summary>
+		Selectable = 1,
 
-		// Direct references to listerThings lists
+		/// <summary>All pawns (humans, animals, mechanoids).</summary>
 		Everyone = 2,
+
+		/// <summary>Haulable items.</summary>
 		Items = 4,
+
+		/// <summary>Artificial buildings and structures.</summary>
 		Buildings = 8,
+
+		/// <summary>Selectable plants and flora.</summary>
 		Plants = 0x10,
 
-		Natural = 0x20,	// Extra processing required
-		Junk = 0x40, // "Haulable" things that are not "Items"
-		All = 0x80,  // Very long including every blade of grass
-		Inventory = 0x100,	// Actually fast since there aren't many ThingHolders on a map
+		/// <summary>Natural terrain features and rubble.</summary>
+		Natural = 0x20,
 
-		//devmode options
+		/// <summary>Haulable things that are not standard items.</summary>
+		Junk = 0x40,
+
+		/// <summary>All things across the entire map including unselectable items.</summary>
+		All = 0x80,
+
+		/// <summary>Things inside containers and pawn inventories.</summary>
+		Inventory = 0x100,
+
+		/// <summary>Things potentially needing hauling (DevMode).</summary>
 		Haulables = 0x200,
+
+		/// <summary>Things potentially needing merging (DevMode).</summary>
 		Mergables = 0x400,
+
+		/// <summary>Filth within the home area (DevMode).</summary>
 		FilthInHomeArea = 0x800
 	}
 
-	// SearchMapType:
-	// What map or maps you're searching on.
-	// For ChosenMaps, SearchParameters.searchMaps is set by the user
-	// For CurMap / AllMaps, SearchParameters.searchMaps is null, but SearchResult.resultMaps is set when a search is run
-	// TODO search filter on colony/raid maps.
-	public enum SearchMapType	{ CurMap, AllMaps, ChosenMaps}
+	/// <summary>
+	/// Target map selection mode for a search.
+	/// </summary>
+	public enum SearchMapType
+	{
+		/// <summary>Search only the current active map.</summary>
+		CurMap,
+
+		/// <summary>Search across all active maps.</summary>
+		AllMaps,
+
+		/// <summary>Search across specifically selected maps.</summary>
+		ChosenMaps
+	}
+
+	/// <summary>
+	/// Holds parameters defining what and where a <see cref="QuerySearch"/> should execute.
+	/// </summary>
 	public class SearchParameters
 	{
-		// What basic list to search (TODO: list of types.)
+		/// <summary>What basic list of things to search.</summary>
 		public SearchListType listType = SearchListType.Selectable;
 
-		// Where to look
-		public SearchMapType mapType; //default is CurMap
+		/// <summary>Map target selection mode.</summary>
+		public SearchMapType mapType;
+
+		/// <summary>Specific maps to search when <see cref="mapType"/> is <see cref="SearchMapType.ChosenMaps"/>.</summary>
 		public List<Map> searchMaps = new();
 
+		/// <summary>
+		/// Creates a deep copy of these search parameters.
+		/// </summary>
+		/// <param name="includeMaps">Whether to copy map references.</param>
+		/// <returns>A new <see cref="SearchParameters"/> instance.</returns>
 		public SearchParameters Clone(bool includeMaps = true)
 		{
-			SearchParameters result = new();
+			SearchParameters result = new()
+			{
+				listType = listType,
+				mapType = mapType
+			};
 
-			result.listType = listType;
-			result.mapType = mapType;
-
-			if(includeMaps)
+			if (includeMaps)
 				result.searchMaps.AddRange(searchMaps);
-			
+
 			return result;
 		}
+
+		/// <summary>
+		/// Serializes or deserializes parameters via RimWorld Scribe.
+		/// </summary>
 		public void ExposeData()
 		{
 			Scribe_Values.Look(ref listType, "listType");
 			Scribe_Values.Look(ref mapType, "mapType");
 
-			//Sanity check
 			if (listType == 0)
 				listType = SearchListType.Selectable;
 
@@ -82,112 +114,122 @@ namespace TD_Find_Lib
 		}
 	}
 
-	// What was found, and from where.
+	/// <summary>
+	/// Holds the found items and statistics resulting from executing a <see cref="QuerySearch"/>.
+	/// </summary>
 	public class SearchResult
 	{
+		/// <summary>The maps that were searched.</summary>
 		public List<Map> resultMaps = new();
 
+		/// <summary>Combined list of all found things across searched maps.</summary>
 		public List<Thing> allThings = new();
-		public int allThingsCount; // including stack size
-		public Dictionary<Map, List<Thing>> mapThings = new();
-		//Todo things by def/map?
 
+		/// <summary>Total count of found things including individual stack sizes.</summary>
+		public int allThingsCount;
+
+		/// <summary>Dictionary mapping each searched map to its matching things.</summary>
+		public Dictionary<Map, List<Thing>> mapThings = new();
+
+		/// <summary>Whether god mode was active when the search was executed.</summary>
 		public bool godMode;
 	}
 
-	// The QuerySearch is the root of a TDFindLib search
-	// - SearchListType which narrows what that things to look at
-	// - owner of a set of queries
-	// - What maps to search on
-	// - Performs the search
-	// - Holds the list of found things.
+	/// <summary>
+	/// Interface representing an entity that exposes an underlying <see cref="QuerySearch"/>.
+	/// </summary>
 	public interface IQuerySearch : IExposable
 	{
-		public QuerySearch Search { get; }
+		/// <summary>Gets the search instance.</summary>
+		QuerySearch Search { get; }
 	}
+
+	/// <summary>
+	/// Root orchestrator for a TD Find Lib search.
+	/// </summary>
+	/// <remarks>
+	/// Refactored to adhere to the Single Responsibility Principle (SRP) and Open/Closed Principle (OCP):
+	/// candidate item retrieval is delegated to <see cref="ThingSourceDispatcher"/>, and first-use
+	/// notifications are handled by <see cref="TutorialNotificationService"/>.
+	/// </remarks>
 	public class QuerySearch : QueryHolder, IQuerySearch
 	{
+		/// <inheritdoc />
 		public QuerySearch Search => this;
 
-		// Basic query settings:
+		/// <summary>Configuration parameters defining the search scope.</summary>
 		public SearchParameters parameters = new();
-		// Resulting things
+
+		/// <summary>The results produced by the latest search execution.</summary>
 		public SearchResult result = new();
 
-
+		/// <inheritdoc />
 		public override string ToString() => $"QuerySearch \"{name}\"";
 
-
-		// "Inactive" is for the saved library of searches to Clone from.
-		// inactive won't actually fill their lists,
-		// which normally happens whenever queries are edited
+		/// <summary>
+		/// Whether this search is actively running and updating its result list.
+		/// Inactive searches in the library do not execute periodically.
+		/// </summary>
 		public bool active;
 
-
-		// QueryHolder overrides
+		/// <inheritdoc />
 		public override void NotifyUpdated()
 		{
 			RebindMap();
 			Changed();
 		}
+
+		/// <inheritdoc />
 		public override bool Active => active;
 
-
-
-		// Parameter accessors:
+		/// <summary>Gets the current search list type flags.</summary>
 		public SearchListType ListType => parameters.listType;
 
+		/// <summary>Sets a new search list type, normalizing conflicting flags.</summary>
 		public void SetListType(SearchListType newType, bool remake = true)
 		{
 			parameters.listType = newType;
-
 			FixListType();
-
 			if (remake) Changed();
 		}
 
+		/// <summary>Adds a search list type flag, resolving conflicts.</summary>
 		public void AddListType(SearchListType newType, bool remake = true)
 		{
 			parameters.listType |= newType;
 
-			//Set off "map"/"all" if selected another type
 			if ((newType & (SearchListType.Everyone | SearchListType.Items | SearchListType.Buildings
 					| SearchListType.Plants | SearchListType.Natural | SearchListType.Junk)) != 0)
 			{
 				parameters.listType &= ~(SearchListType.Selectable | SearchListType.All);
 			}
 
-			//Set off "all" if selected "map"
-			if (newType  == SearchListType.Selectable)
+			if (newType == SearchListType.Selectable)
 			{
 				parameters.listType &= ~SearchListType.All;
 			}
 
 			FixListType();
-
 			if (remake) Changed();
 		}
 
+		/// <summary>Removes a search list type flag.</summary>
 		public void RemoveListType(SearchListType oldType, bool remake = true)
 		{
 			parameters.listType &= ~oldType;
-
 			FixListType();
-
 			if (remake) Changed();
 		}
 
+		/// <summary>Toggles a search list type flag.</summary>
 		public void ToggleListType(SearchListType toggleType, bool remake = true)
 		{
-			//sorry ^= but there's more processing to do
 			if (parameters.listType.HasFlag(toggleType))
 				RemoveListType(toggleType);
 			else
 				AddListType(toggleType);
-
-			//Fixed and Changed() is done in Add or Remove
 		}
-		// Make sure the list type doesn't have duplicate ListerThing types
+
 		private void FixListType()
 		{
 			if ((parameters.listType & (SearchListType.Selectable | SearchListType.All)) != 0)
@@ -197,28 +239,27 @@ namespace TD_Find_Lib
 			}
 			if ((parameters.listType & SearchListType.All) != 0)
 			{
-				parameters.listType &= ~(SearchListType.Selectable);
+				parameters.listType &= ~SearchListType.Selectable;
 			}
 			if (parameters.listType == 0)
 				parameters.listType = SearchListType.Selectable;
 		}
 
-
-
-		// Map shenanigans
-
+		/// <summary>Notifies all child queries that target maps have changed.</summary>
 		public void NotifyMapChange()
 		{
 			UnbindMap();
 			children.ForEach((ThingQuery q) => q.Notify_NewMap());
 		}
+
+		/// <summary>Configures the search to target custom chosen maps.</summary>
 		public void SetSearchChosenMaps()
 		{
-			//Pretty much for inactive queries right?
 			parameters.mapType = SearchMapType.ChosenMaps;
 			parameters.searchMaps.Clear();
 		}
 
+		/// <summary>Sets a single map to search.</summary>
 		public void SetSearchMap(Map newMap, bool remake = true)
 		{
 			parameters.mapType = SearchMapType.ChosenMaps;
@@ -226,10 +267,10 @@ namespace TD_Find_Lib
 			parameters.searchMaps.Add(newMap);
 
 			NotifyMapChange();
-
 			if (remake) Changed();
 		}
 
+		/// <summary>Sets multiple maps to search.</summary>
 		public void SetSearchMaps(IEnumerable<Map> newMaps, bool remake = true)
 		{
 			parameters.mapType = SearchMapType.ChosenMaps;
@@ -237,31 +278,31 @@ namespace TD_Find_Lib
 			parameters.searchMaps.AddRange(newMaps);
 
 			NotifyMapChange();
-
 			if (remake) Changed();
 		}
 
+		/// <summary>Adds a map to the search list.</summary>
 		public void AddSearchMap(Map newMap, bool remake = true)
 		{
 			parameters.mapType = SearchMapType.ChosenMaps;
 			parameters.searchMaps.Add(newMap);
 
 			NotifyMapChange();
-
 			if (remake) Changed();
 		}
 
+		/// <summary>Removes a map from the search list.</summary>
 		public void RemoveSearchMap(Map oldMap, bool remake = true)
 		{
-			if (parameters.mapType != SearchMapType.ChosenMaps) return; //Huh?
+			if (parameters.mapType != SearchMapType.ChosenMaps) return;
 
 			parameters.searchMaps.Remove(oldMap);
 
 			NotifyMapChange();
-
 			if (remake) Changed();
 		}
 
+		/// <summary>Toggles inclusion of a map in the search list.</summary>
 		public void ToggleSearchMap(Map toggleMap, bool remake = true)
 		{
 			if (parameters.mapType != SearchMapType.ChosenMaps)
@@ -281,10 +322,10 @@ namespace TD_Find_Lib
 				parameters.searchMaps.Add(toggleMap);
 
 			NotifyMapChange();
-
 			if (remake) Changed();
 		}
 
+		/// <summary>Configures search to execute on the current active map.</summary>
 		public void SetSearchCurrentMap(bool remake = true)
 		{
 			if (parameters.mapType == SearchMapType.CurMap) return;
@@ -293,10 +334,10 @@ namespace TD_Find_Lib
 			parameters.searchMaps.Clear();
 
 			NotifyMapChange();
-
 			if (remake) Changed();
 		}
 
+		/// <summary>Configures search to execute across all loaded maps.</summary>
 		public void SetSearchAllMaps(bool remake = true)
 		{
 			if (parameters.mapType == SearchMapType.AllMaps) return;
@@ -305,51 +346,39 @@ namespace TD_Find_Lib
 			parameters.searchMaps.Clear();
 
 			NotifyMapChange();
-
 			if (remake) Changed();
 		}
 
-		// Get maps shenanigans
+		/// <summary>Gets the current map selection mode.</summary>
 		public SearchMapType MapType => parameters.mapType;
 
+		/// <summary>Gets the list of chosen maps, or <c>null</c> if not in chosen maps mode.</summary>
 		public List<Map> ChosenMaps =>
 			parameters.mapType == SearchMapType.ChosenMaps && !ForceCurMap() ? parameters.searchMaps : null;
 
-		// Certain queries only work on the current map, so the entire tree will only work on the current map
+		/// <summary>Determines whether the search targets all maps.</summary>
 		public bool AllMaps() =>
 			parameters.mapType == SearchMapType.AllMaps && !ForceCurMap();
 
+		/// <summary>Determines whether the search targets the current map.</summary>
 		public bool CurMap() =>
 			parameters.mapType == SearchMapType.CurMap || ForceCurMap();
 
+		/// <summary>Determines whether any child query restricts execution strictly to the current map.</summary>
 		public bool ForceCurMap() => children.Any(f => f.CurMapOnly);
 
-
-
-		// A new QuerySearch, inactive, "current map"
-		public QuerySearch() : base() {
-
-			if (Mod.settings == null) return;
-			if (!Mod.settings.warnedListing && Current.ProgramState == ProgramState.Playing && Find.WindowStack != null)
-			{
-				// Get the message to the people
-
-				Mod.settings.warnedListing = true;
-				Mod.settings.Write();
-
-				Find.WindowStack.Add(new Dialog_MessageBox(
-					@"Hello This is TD ; Too many of you guys are not using the ""Listing:"" Setting in their searches, so I'm popping this message up as a sort of forced tutorial:
-
-Firstly, it's now named ""Searching Through: Everything"" to make that a little clearer.
-
-For MOST searches you'll want to set that to something else, like ""Searching Through : Everyone"" because you don't want to search through every tree on the map when you're only looking for a cat, right?
-
-"));
-			}
+		/// <summary>
+		/// Initializes an inactive query search targeting the current map.
+		/// </summary>
+		public QuerySearch() : base()
+		{
+			TutorialNotificationService.CheckAndShowListingTutorial();
 		}
 
-		// A new QuerySearch, active, with this map
-		// (Or just calls base constructor when null)
+		/// <summary>
+		/// Initializes an active query search bound to the specified map.
+		/// </summary>
+		/// <param name="map">The map to search.</param>
 		public QuerySearch(Map map = null) : this()
 		{
 			if (map != null)
@@ -359,27 +388,25 @@ For MOST searches you'll want to set that to something else, like ""Searching Th
 			}
 		}
 
-
+		/// <inheritdoc />
 		public override void Reset()
 		{
 			base.Reset();
-
 			parameters = new();
 			result = new();
 			changedSinceRemake = true;
 		}
 
-
+		/// <inheritdoc />
 		public override void ExposeData()
 		{
 			Scribe_Values.Look(ref name, "name");
 			Scribe_Values.Look(ref active, "active");
 			parameters.ExposeData();
-
 			base.ExposeData();
 		}
 
-
+		/// <summary>Generates a formatted string suffix describing the maps searched.</summary>
 		public string GetMapNameSuffix()
 		{
 			StringBuilder sb = new(" <i>(");
@@ -392,14 +419,11 @@ For MOST searches you'll want to set that to something else, like ""Searching Th
 				sb.Append(string.Join(", ", parameters.searchMaps.Where(x => x != null).Select(m => m.Parent.LabelCap)));
 			else return "";
 
-			//Don't write "Current Map", doesn't look good. It is "unknown" until searched anyway
-
 			sb.Append(")</i>");
-
 			return sb.ToString();
 		}
 
-
+		/// <summary>Generates a user-facing label for the map selection option button.</summary>
 		public string GetMapOptionLabel()
 		{
 			StringBuilder sb = new("TD.Searching".Translate());
@@ -416,12 +440,12 @@ For MOST searches you'll want to set that to something else, like ""Searching Th
 			return sb.ToString();
 		}
 
-		// Cloning shenanigans
+		/// <summary>Defines the type of clone operation to perform.</summary>
 		public enum CloneType { Save, Edit, Use }
-		// Reference? Copy?
-		// Edit is obsolete. It's essentially the same as save.
 
-		//default(CloneArgs) CloneArgs is CloneType.Save
+		/// <summary>
+		/// Arguments parameterizing a search cloning operation.
+		/// </summary>
 		public struct CloneArgs
 		{
 			public CloneType type;
@@ -433,22 +457,24 @@ For MOST searches you'll want to set that to something else, like ""Searching Th
 			public static readonly CloneArgs edit = new() { type = CloneType.Edit };
 			public static readonly CloneArgs use = new() { type = CloneType.Use };
 		}
+
+		/// <summary>
+		/// Clones this search according to the specified arguments.
+		/// </summary>
 		public QuerySearch Clone(CloneArgs args)
 		{
 			return args.type switch
 			{
 				CloneType.Save => CloneInactive(args.newName),
-
 				CloneType.Edit => CloneInactive(args.newName),
-
 				CloneType.Use =>
-				args.maps != null ? CloneForUse(args.maps, args.newName)
-				: CloneForUseSingle(args.map, args.newName),
-
+					args.maps != null ? CloneForUse(args.maps, args.newName)
+					: CloneForUseSingle(args.map, args.newName),
 				_ => null
 			};
 		}
 
+		/// <summary>Clones this search as an inactive copy for saving in a library.</summary>
 		public QuerySearch CloneInactive(string newName = null)
 		{
 			QuerySearch newSearch = new()
@@ -459,17 +485,18 @@ For MOST searches you'll want to set that to something else, like ""Searching Th
 			};
 
 			newSearch.children = children.Clone(newSearch);
-
 			return newSearch;
 		}
+
+		/// <summary>Clones this search as an active copy for immediate execution on a single map.</summary>
 		public QuerySearch CloneForUseSingle(Map newMap = null, string newName = null)
 		{
-			if (newMap != null)
-				return CloneForUse(new List<Map> { newMap }, newName);
-			else
-				return CloneForUse(null, newName);
+			return newMap != null
+				? CloneForUse(new List<Map> { newMap }, newName)
+				: CloneForUse(null, newName);
 		}
 
+		/// <summary>Clones this search as an active copy for immediate execution on multiple maps.</summary>
 		public QuerySearch CloneForUse(List<Map> newMaps = null, string newName = null)
 		{
 			QuerySearch newSearch = new()
@@ -479,49 +506,43 @@ For MOST searches you'll want to set that to something else, like ""Searching Th
 				parameters = parameters.Clone()
 			};
 
-
-			// If you ask for a map, you're changing the setting.
 			if (newMaps != null)
 				newSearch.SetSearchMaps(newMaps, false);
 
-
-			// If you loaded from a search that chose the map, but didn't choose, I guess we'll choose for you.
 			if (newSearch.parameters.mapType == SearchMapType.ChosenMaps && newSearch.parameters.searchMaps.Count == 0)
 				newSearch.SetSearchMap(Find.CurrentMap, false);
 
-
-
 			newSearch.children = children.Clone(newSearch);
-
-
 			newSearch.RemakeList();
-
 			return newSearch;
 		}
 
-		// Only update once a tick, in case you try to access the list many times.
-		// But to update it if the filters have changed.
+		/// <summary>Whether search recalculation is throttled to at most once per tick.</summary>
 		public bool oncePerTick = true;
+
+		/// <summary>Indicates that filters have changed since the last remake.</summary>
 		public bool changedSinceRemake;
+
+		/// <summary>Game tick on which the search list was last refreshed.</summary>
 		public int lastRemakeTick;
+
+		/// <inheritdoc />
 		public override void Changed()
 		{
 			base.Changed();
 			changedSinceRemake = true;
-
 			RemakeList();
 		}
 
-
-		// Here we are finally
-		// Actually searching and finding the list of things:
+		/// <summary>
+		/// Re-executes the search across configured maps, updating <see cref="result"/>.
+		/// </summary>
 		public void RemakeList()
 		{
-			// inactive = Don't do anything!
 			if (!active)
 				return;
 
-			if(oncePerTick)
+			if (oncePerTick)
 			{
 				int curTick = Current.Game.tickManager.TicksGame;
 				if (changedSinceRemake || lastRemakeTick < curTick)
@@ -537,7 +558,6 @@ For MOST searches you'll want to set that to something else, like ""Searching Th
 			result.allThings.Clear();
 			result.mapThings.Clear();
 
-			// Set up the maps:
 			if (CurMap())
 				result.resultMaps.Add(Find.CurrentMap);
 			else if (AllMaps())
@@ -547,95 +567,43 @@ For MOST searches you'll want to set that to something else, like ""Searching Th
 
 			try
 			{
-				// Perform the search on the maps:
 				foreach (Map map in result.resultMaps)
 				{
 					List<Thing> things = new(Get(map, parameters.listType));
 
-					// SORT. TODO: more sensical than shortHash.
 					things.SortBy(t => t.def.shortHash, t => t.Stuff?.shortHash ?? 0, t => t.Position.x + t.Position.z * 1000);
 
 					result.mapThings[map] = things;
 					result.allThings.AddRange(things);
 				}
 			}
-			catch(Exception e)
+			catch (Exception e)
 			{
-				// Catch the entire list because one fail is probably gonna fail on all things.
-				// todo: pause the search until edited.
 				Verse.Log.Error($"Oh bother! TD Find Lib search has failed somehow ({e})");
 			}
 
 			newListedThings.Clear();
-
 			result.allThingsCount = result.allThings.Sum(t => t.stackCount);
-
-			//Btw, were we looking with godmode?
 			result.godMode = DebugSettings.godMode;
 		}
 
 		private List<Thing> newListedThings = new();
+
+		/// <summary>
+		/// Gathers and filters candidate things on the specified map matching the target list type.
+		/// </summary>
+		/// <param name="searchMap">The map to search.</param>
+		/// <param name="searchListType">The composite list type flags.</param>
+		/// <returns>A list of matching things.</returns>
+		/// <remarks>
+		/// Conforms to Open/Closed Principle (OCP) by delegating candidate collection to <see cref="ThingSourceDispatcher.Instance"/>.
+		/// </remarks>
 		private List<Thing> Get(Map searchMap, SearchListType searchListType)
-		{ 
-			// newListedThings is what we're gonna return
+		{
 			newListedThings.Clear();
 
+			ThingSourceDispatcher.Instance.GatherCandidates(searchMap, searchListType, newListedThings, DebugSettings.godMode);
 
-			// Check visibility, and for particularly extensive searches, validity.
-			Func<Thing, bool> visible = DebugSettings.godMode ? null : t => !t.Position.Fogged(searchMap);
-			Func<Thing, bool> valid = DebugSettings.godMode ? null : t => ThingQuery.ValidDef(t.def) && !t.Position.Fogged(searchMap);
-
-
-			// First if we're listing from AllThings, only do that
-			if (searchListType.HasFlag(SearchListType.All))
-			{
-				newListedThings.AddRange(searchMap.listerThings.AllThings.MaybeWhere(valid));
-			}
-			else if (searchListType.HasFlag(SearchListType.Selectable))
-			{
-				newListedThings.AddRange(searchMap.listerThings.AllThings.Where(t => t.def.selectable).MaybeWhere(valid));
-			}
-			else
-			{
-				// Add in individual categories
-				if (searchListType.HasFlag(SearchListType.Everyone))
-					newListedThings.AddRange(searchMap.listerThings.ThingsInGroup(ThingRequestGroup.Pawn).MaybeWhere(visible));
-				if (searchListType.HasFlag(SearchListType.Buildings))
-					newListedThings.AddRange(searchMap.listerThings.ThingsInGroup(ThingRequestGroup.BuildingArtificial).Where(t => t.def.filthLeaving != ThingDefOf.Filth_RubbleRock).MaybeWhere(visible));
-				if (searchListType.HasFlag(SearchListType.Plants))
-					newListedThings.AddRange(searchMap.listerThings.ThingsInGroup(ThingRequestGroup.Plant).Where(t => t.def.selectable).MaybeWhere(visible));
-
-
-				// Add in Items/Junk, which overlap as "HaulableEver"
-				if (searchListType.HasFlag(SearchListType.Items | SearchListType.Junk)) //To be read "Items AND Junk" sorry
-					newListedThings.AddRange(searchMap.listerThings.ThingsInGroup(ThingRequestGroup.HaulableEver).MaybeWhere(visible));
-				else if (searchListType.HasFlag(SearchListType.Items))
-					newListedThings.AddRange(searchMap.listerThings.ThingsInGroup(ThingRequestGroup.HaulableAlways).MaybeWhere(visible));
-				else if (searchListType.HasFlag(SearchListType.Junk))
-					newListedThings.AddRange(searchMap.listerThings.ThingsInGroup(ThingRequestGroup.HaulableEver).Where(t => !t.def.alwaysHaulable).MaybeWhere(visible));
-				
-
-				//A few other weird types
-				if (searchListType.HasFlag(SearchListType.Natural))
-					newListedThings.AddRange(searchMap.listerThings.AllThings.Where(t => t.def.filthLeaving == ThingDefOf.Filth_RubbleRock).MaybeWhere(visible));
-			}
-
-			if (searchListType.HasFlag(SearchListType.Inventory) | searchListType.HasFlag(SearchListType.All) | searchListType.HasFlag(SearchListType.Selectable))
-			{
-				foreach (Thing t in searchMap.listerThings.ThingsInGroup(ThingRequestGroup.ThingHolder).MaybeWhere(visible))
-					if (t is IThingHolder holder)// && t is not Corpse && t is not MinifiedThing)
-						ContentsUtility.AddAllKnownThingsInside(holder, newListedThings);
-			}
-
-			//Silly devmode options
-			if (searchListType.HasFlag(SearchListType.Haulables))
-				newListedThings.AddRange(searchMap.listerHaulables.ThingsPotentiallyNeedingHauling().MaybeWhere(visible));
-			if (searchListType.HasFlag(SearchListType.Mergables))
-				newListedThings.AddRange(searchMap.listerMergeables.ThingsPotentiallyNeedingMerging().MaybeWhere(visible));
-			if (searchListType.HasFlag(SearchListType.FilthInHomeArea))
-				newListedThings.AddRange(searchMap.listerFilthInHomeArea.FilthInHomeArea.MaybeWhere(visible));
-
-			// Apply the actual queries, finally
 			Filter(ref newListedThings, searchMap);
 
 			return newListedThings;

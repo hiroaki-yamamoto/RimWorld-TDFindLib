@@ -1,7 +1,5 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text;
 using UnityEngine;
 using Verse;
 using RimWorld;
@@ -9,14 +7,29 @@ using CloneArgs = TD_Find_Lib.QuerySearch.CloneArgs;
 
 namespace TD_Find_Lib
 {
+	/// <summary>
+	/// GUI facade providing extension methods and button triggers for searching, importing, and exporting.
+	/// </summary>
+	/// <remarks>
+	/// Follows the Single Responsibility Principle (SRP) and Facade Pattern by delegating matching logic
+	/// to <see cref="SearchTransferSourceMatcher"/> and menu generation to <see cref="SearchTransferMenuBuilder"/>.
+	/// </remarks>
 	public static class SearchStorage
 	{
+		/// <summary>
+		/// Adds a button to the widget row that opens the search library window.
+		/// </summary>
+		/// <param name="row">The widget row to draw upon.</param>
 		public static void ButtonOpenLibrary(this WidgetRow row)
 		{
 			if (row.ButtonIcon(FindTex.Book, "TD.OpenTheLibraryOfSearches".Translate()))
 				Settings.Open();
 		}
 
+		/// <summary>
+		/// Draws a square button in the given rect that opens the search library window.
+		/// </summary>
+		/// <param name="rect">The bounding rectangle for the button.</param>
 		public static void ButtonOpenLibrary(Rect rect)
 		{
 			if (rect.width > rect.height)
@@ -30,8 +43,13 @@ namespace TD_Find_Lib
 			TooltipHandler.TipRegion(rect, "TD.OpenTheLibraryOfSearches".Translate());
 		}
 
-
-
+		/// <summary>
+		/// Adds a button to the widget row that opens an import float menu for a single search.
+		/// </summary>
+		/// <param name="row">The widget row.</param>
+		/// <param name="handler">Callback invoked when a search is chosen.</param>
+		/// <param name="source">Source filter tag.</param>
+		/// <param name="cloneArgs">Clone parameters for the imported search.</param>
 		public static void ButtonChooseImportSearch(this WidgetRow row, Action<QuerySearch> handler, string source = null, CloneArgs cloneArgs = default)
 		{
 			var options = ImportSearchOptions(handler, source, cloneArgs);
@@ -41,128 +59,52 @@ namespace TD_Find_Lib
 			if (row.ButtonIcon(FindTex.Import, "TD.ImportSearchFrom".Translate()))
 				Find.WindowStack.Add(new FloatMenu(options));
 		}
-		public static List<FloatMenuOption> ImportSearchOptions(Action<QuerySearch> handler, string source = null, CloneArgs cloneArgs = default)
-		{
-			List<FloatMenuOption> importOptions = new();
 
-			foreach (ISearchProvider provider in SearchTransfer.providers)
-			{
-				if (SourceMatch(provider.Source, source)) continue;
+		/// <summary>
+		/// Generates float menu options for importing a search.
+		/// </summary>
+		public static List<FloatMenuOption> ImportSearchOptions(Action<QuerySearch> handler, string source = null, CloneArgs cloneArgs = default) =>
+			SearchTransferMenuBuilder.BuildImportSearchOptions(handler, source, cloneArgs);
 
-				switch (provider.ProvideMethod())
-				{
-					case ISearchProvider.Method.None:
-						continue;
+		/// <summary>
+		/// Opens a submenu of searches from a specific search group.
+		/// </summary>
+		public static void ImportFromListSubmenu(SearchGroup searches, Action<QuerySearch> handler, CloneArgs cloneArgs = default) =>
+			SearchTransferMenuBuilder.BuildImportFromListSubmenu(searches, handler, cloneArgs);
 
-					case ISearchProvider.Method.Single:
-						importOptions.Add(new FloatMenuOption(provider.ProvideName, () =>
-						{
-							handler(provider.ProvideSingle().Clone(cloneArgs));
-						}));
-						continue;
-
-					case ISearchProvider.Method.Group:
-						importOptions.Add(new FloatMenuOption(provider.ProvideName, () =>
-						{
-							ImportFromListSubmenu(provider.ProvideGroup(), handler, cloneArgs);
-						}));
-						continue;
-
-					case ISearchProvider.Method.Library:
-
-						if(Settings.FloatSubMenuInstalled)
-						{
-							var library = provider.ProvideLibrary();
-							importOptions.Add(FloatSubMenu.NewMenu(provider.ProvideName, library
-								.Where(group => group.Any())
-								.Select(group =>
-								{
-									return FloatSubMenu.NewMenu(group.name,
-										group.Select(x => new FloatMenuOption(x.name, () => handler(x.Clone(cloneArgs)))).ToList());
-								}).ToList()));
-						}
-						else
-							importOptions.Add(new FloatMenuOption(provider.ProvideName, () =>
-							{
-								List<FloatMenuOption> submenuOptions = new();
-
-								foreach (SearchGroup group in provider.ProvideLibrary())
-									if (group.Any())
-										submenuOptions.Add(new FloatMenuOption("+ " + group.name, () => ImportFromListSubmenu(group, handler, cloneArgs)));
-
-								Find.WindowStack.Add(new FloatMenu(submenuOptions));
-							}));
-						continue;
-						//TODO no way we want 3 nested sublists right?
-				}
-			}
-
-			return importOptions;
-		}
-
-		public static void ImportFromListSubmenu(SearchGroup searches, Action<QuerySearch> handler, CloneArgs cloneArgs = default)
-		{
-			List<FloatMenuOption> searchOptions = new();
-			foreach (QuerySearch search in searches)
-				searchOptions.Add(new FloatMenuOption(search.name, () => handler(search.Clone(cloneArgs))));
-
-			Find.WindowStack.Add(new FloatMenu(searchOptions));
-		}
-
-
-
+		/// <summary>
+		/// Adds a button to the widget row to export a query search.
+		/// </summary>
 		public static void ButtonChooseExportSearch(this WidgetRow row, QuerySearch search, string source = null)
 		{
 			if (row.ButtonIcon(FindTex.Export, "TD.ExportSearchTo".Translate()))
 				Find.WindowStack.Add(new FloatMenu(ExportSearchOptions(search, source)));
 		}
 
-		public static List<FloatMenuOption> ExportSearchOptions(QuerySearch search, string source = null)
-		{
-			List<FloatMenuOption> exportOptions = new();
+		/// <summary>
+		/// Generates float menu options for exporting a query search.
+		/// </summary>
+		public static List<FloatMenuOption> ExportSearchOptions(QuerySearch search, string source = null) =>
+			SearchTransferMenuBuilder.BuildExportSearchOptions(search, source);
 
-			foreach (ISearchReceiver receiver in SearchTransfer.receivers)
-			{
-				if (SourceMatch(receiver.Source, source)) continue;
-				if (!receiver.CanReceive()) continue;
-
-				exportOptions.Add(Settings.FloatSubMenuInstalled && receiver is ISearchReceiverFloat receiverFloat
-					? FloatSubMenu.NewMenu(receiver.ReceiveName, receiverFloat.ReceiveFloat(search.Clone(receiver.CloneArgs)))
-					: new FloatMenuOption(receiver.ReceiveName, () => receiver.Receive(search.Clone(receiver.CloneArgs))));
-			}
-
-			return exportOptions;
-		}
-
-
-
-		// Sadly just like above, but at last moment it clones QueryHolder as search 
+		/// <summary>
+		/// Adds a button to the widget row to export a query holder.
+		/// </summary>
 		public static void ButtonChooseExportQueryHolder(this WidgetRow row, QueryHolder holder, string source = null)
 		{
 			if (row.ButtonIcon(FindTex.Export, "TD.ExportSearchTo".Translate()))
 				Find.WindowStack.Add(new FloatMenu(ExportHolderOptions(holder, source)));
 		}
 
-		public static List<FloatMenuOption> ExportHolderOptions(QueryHolder holder, string source = null)
-		{
-			List<FloatMenuOption> exportOptions = new();
+		/// <summary>
+		/// Generates float menu options for exporting a query holder as a search.
+		/// </summary>
+		public static List<FloatMenuOption> ExportHolderOptions(QueryHolder holder, string source = null) =>
+			SearchTransferMenuBuilder.BuildExportHolderOptions(holder, source);
 
-			foreach (ISearchReceiver receiver in SearchTransfer.receivers)
-			{
-				if (SourceMatch(receiver.Source, source)) continue;
-				if (!receiver.CanReceive()) continue;
-
-				exportOptions.Add(new FloatMenuOption(receiver.ReceiveName, () => receiver.Receive(holder.CloneAsSearch().Clone(receiver.CloneArgs))));
-			}
-
-			return exportOptions;
-		}
-
-
-
-		// Basically a copy of ButtonChooseImportSearch, but accepting SearchGroup instead of QuerySearch.
-		// Single searches are not accepted, and one less submenu is needed to get at options.
-		// handler should set parent and siblings, or just extract each item from the list.
+		/// <summary>
+		/// Adds a button to the widget row to import a search group.
+		/// </summary>
 		public static void ButtonChooseImportSearchGroup(this WidgetRow row, Action<SearchGroup> handler, string source = null, CloneArgs cloneArgs = default)
 		{
 			var options = ImportSearchGroupOptions(handler, source, cloneArgs);
@@ -172,92 +114,33 @@ namespace TD_Find_Lib
 			if (row.ButtonIcon(FindTex.ImportGroup, "TD.ImportGroupFrom".Translate()))
 				Find.WindowStack.Add(new FloatMenu(options));
 		}
-		public static List<FloatMenuOption> ImportSearchGroupOptions(Action<SearchGroup> handler, string source, CloneArgs cloneArgs = default)
-		{
-			List<FloatMenuOption> importOptions = new();
 
-			foreach (ISearchProvider provider in SearchTransfer.providers)
-			{
-				if (SourceMatch(provider.Source, source)) continue;
+		/// <summary>
+		/// Generates float menu options for importing a search group.
+		/// </summary>
+		public static List<FloatMenuOption> ImportSearchGroupOptions(Action<SearchGroup> handler, string source, CloneArgs cloneArgs = default) =>
+			SearchTransferMenuBuilder.BuildImportSearchGroupOptions(handler, source, cloneArgs);
 
-				switch (provider.ProvideMethod())
-				{
-					case ISearchProvider.Method.None:
-					case ISearchProvider.Method.Single:
-						continue;
-					case ISearchProvider.Method.Group:
-						importOptions.Add(new FloatMenuOption(provider.ProvideName, () =>
-						{
-							handler(provider.ProvideGroup().Clone(cloneArgs));
-						}));
-						continue;
-					case ISearchProvider.Method.Library:
-						if (Settings.FloatSubMenuInstalled)
-						{
-							var library = provider.ProvideLibrary();
-							importOptions.Add(FloatSubMenu.NewMenu(provider.ProvideName, library
-								.Where(group => group.Any())
-								.Select(group =>
-								{
-									return new FloatMenuOption(group.name, () =>
-									{
-										handler(group.Clone(cloneArgs));
-									});
-								}).ToList()));
-						}
-						else
-							importOptions.Add(new FloatMenuOption(provider.ProvideName, () =>
-							{
-								List<FloatMenuOption> submenuOptions = new();
-
-								foreach (SearchGroup group in provider.ProvideLibrary())
-								{
-									submenuOptions.Add(new FloatMenuOption(group.name, () =>
-									{
-										handler(group.Clone(cloneArgs));
-									}));
-								}
-
-								Find.WindowStack.Add(new FloatMenu(submenuOptions));
-							}));
-						continue;
-						//TODO no way we want 3 nested sublists right?
-				}
-			}
-
-			return importOptions;
-		}
-
-
+		/// <summary>
+		/// Adds a button to the widget row to export a search group.
+		/// </summary>
 		public static void ButtonChooseExportSearchGroup(this WidgetRow row, SearchGroup group, string source = null)
 		{
 			if (group.Count == 0) return;
 
 			if (row.ButtonIcon(FindTex.ExportGroup, "TD.ExportGroupTo".Translate()))
 				Find.WindowStack.Add(new FloatMenu(ExportSearchGroupOptions(group, source)));
-			;
 		}
 
-		public static List<FloatMenuOption> ExportSearchGroupOptions(SearchGroup group, string source = null)
-		{
-			List<FloatMenuOption> exportOptions = new();
+		/// <summary>
+		/// Generates float menu options for exporting a search group.
+		/// </summary>
+		public static List<FloatMenuOption> ExportSearchGroupOptions(SearchGroup group, string source = null) =>
+			SearchTransferMenuBuilder.BuildExportSearchGroupOptions(group, source);
 
-			foreach (ISearchGroupReceiver receiver in SearchTransfer.groupReceivers)
-			{
-				if (SourceMatch(receiver.Source, source)) continue;
-				if (!receiver.CanReceive()) continue;
-
-
-				exportOptions.Add(Settings.FloatSubMenuInstalled && receiver is ISearchGroupReceiverFloat receiverFloat
-					? FloatSubMenu.NewMenu(receiver.ReceiveName, receiverFloat.ReceiveFloat(group.Clone(receiver.CloneArgs)))
-					: new FloatMenuOption(receiver.ReceiveName, () => receiver.Receive(group.Clone(receiver.CloneArgs))));
-			}
-
-			return exportOptions;
-		}
-
-
-
+		/// <summary>
+		/// Adds a button to the widget row to import a search library.
+		/// </summary>
 		public static void ButtonChooseImportSearchLibrary(this WidgetRow row, Action<List<SearchGroup>> handler, string source = null, CloneArgs cloneArgs = default)
 		{
 			var options = ImportSearchLibraryOptions(handler, source, cloneArgs);
@@ -267,33 +150,16 @@ namespace TD_Find_Lib
 			if (row.ButtonIcon(FindTex.ImportGroup, "TD.ImportLibraryFrom".Translate()))
 				Find.WindowStack.Add(new FloatMenu(options));
 		}
-		public static List<FloatMenuOption> ImportSearchLibraryOptions(Action<List<SearchGroup>> handler, string source, CloneArgs cloneArgs = default)
-		{
-			List<FloatMenuOption> importOptions = new();
 
-			foreach (ISearchProvider provider in SearchTransfer.providers)
-			{
-				if (SourceMatch(provider.Source, source)) continue;
+		/// <summary>
+		/// Generates float menu options for importing a search library.
+		/// </summary>
+		public static List<FloatMenuOption> ImportSearchLibraryOptions(Action<List<SearchGroup>> handler, string source, CloneArgs cloneArgs = default) =>
+			SearchTransferMenuBuilder.BuildImportSearchLibraryOptions(handler, source, cloneArgs);
 
-				switch (provider.ProvideMethod())
-				{
-					case ISearchProvider.Method.None:
-					case ISearchProvider.Method.Single:
-					case ISearchProvider.Method.Group:
-						continue;
-					case ISearchProvider.Method.Library:
-						importOptions.Add(new FloatMenuOption(provider.ProvideName, () =>
-						{
-							handler(provider.ProvideLibrary().Select(g => g.Clone(cloneArgs)).ToList());
-						}));
-						continue;
-				}
-			}
-
-			return importOptions;
-		}
-
-
+		/// <summary>
+		/// Adds a button to the widget row to export a search library.
+		/// </summary>
 		public static void ButtonChooseExportSearchLibrary(this WidgetRow row, List<SearchGroup> library, string source = null)
 		{
 			if (library.Count == 0) return;
@@ -302,33 +168,17 @@ namespace TD_Find_Lib
 				Find.WindowStack.Add(new FloatMenu(ExportSearchLibraryOptions(library, source)));
 		}
 
-		public static List<FloatMenuOption> ExportSearchLibraryOptions(List<SearchGroup> library, string source = null)
-		{
-			List<FloatMenuOption> exportOptions = new();
+		/// <summary>
+		/// Generates float menu options for exporting a search library.
+		/// </summary>
+		public static List<FloatMenuOption> ExportSearchLibraryOptions(List<SearchGroup> library, string source = null) =>
+			SearchTransferMenuBuilder.BuildExportSearchLibraryOptions(library, source);
 
-			foreach (ISearchLibraryReceiver receiver in SearchTransfer.libraryReceivers)
-			{
-				if (SourceMatch(receiver.Source, source)) continue;
-				if (!receiver.CanReceive()) continue;
-
-				exportOptions.Add(new FloatMenuOption(receiver.ReceiveName,
-					() => receiver.Receive(
-						library.Select(g => g.Clone(receiver.CloneArgs)).ToList()
-						)));
-			}
-
-			return exportOptions;
-		}
-
-
-		public static bool SourceMatch(string otherSource, string thisSource)
-		{
-			if (otherSource == null || thisSource == null) return false;
-
-			if (otherSource[0] == '=')
-				return otherSource.Substring(1) != thisSource;
-
-			return otherSource.Split(',').Intersect(thisSource.Split(',')).Count() > 0;
-		}
+		/// <summary>
+		/// Evaluates whether two source tags match.
+		/// Delegates to <see cref="SearchTransferSourceMatcher.IsMatch"/>.
+		/// </summary>
+		public static bool SourceMatch(string otherSource, string thisSource) =>
+			SearchTransferSourceMatcher.IsMatch(otherSource, thisSource);
 	}
 }

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Xml;
 using System.Collections;
 using System.Collections.Generic;
@@ -767,11 +767,13 @@ namespace TD_Find_Lib
 				return (T)(object)GenDefDatabase.GetDefSilentFail(typeof(T), selName, false);
 			}
 
-			throw new NotImplementedException();
+			Verse.Log.WarningOnce($"TD Find Lib: {GetType()} does not override ResolveName for non-Def type {typeof(T)}.", GetType().GetHashCode());
+			return default;
 		}
 		protected virtual T ResolveRef(Map map)
 		{
-			throw new NotImplementedException();
+			Verse.Log.WarningOnce($"TD Find Lib: {GetType()} does not override ResolveRef.", GetType().GetHashCode());
+			return default;
 		}
 	}
 
@@ -829,7 +831,8 @@ namespace TD_Find_Lib
 				return Enum.GetValues(typeof(T)).OfType<T>();
 			if (IsDef)
 				return GenDefDatabase.GetAllDefsInDatabaseForDef(typeof(T)).Cast<T>();
-			throw new NotImplementedException();
+			Verse.Log.WarningOnce($"TD Find Lib: {GetType()} does not override AllOptions for non-Def/non-Enum type {typeof(T)}.", GetType().GetHashCode());
+			return Enumerable.Empty<T>();
 		}
 
 		public virtual IEnumerable<T> AvailableOptions() => null;
@@ -867,7 +870,7 @@ namespace TD_Find_Lib
 
 		public virtual int ExtraOptionsCount => 0;
 		private IEnumerable<int> ExtraOptions() => Enumerable.Range(1, ExtraOptionsCount);
-		public virtual string NameForExtra(int ex) => throw new NotImplementedException();
+		public virtual string NameForExtra(int ex) => $"Extra {ex}";
 
 		public virtual void MakeDropdownOptions(List<FloatMenuOption> floatOptions, bool forceAllOptions)
 		{
@@ -964,7 +967,7 @@ namespace TD_Find_Lib
 		// Subclass can override DrawCustom to draw anything custom
 		// (otherwise it's just label and option selection button)
 		// Use either rect or WidgetRow in the implementation
-		public virtual bool DrawCustom(Rect fullRect) => throw new NotImplementedException();
+		public virtual bool DrawCustom(Rect fullRect) => false;
 
 		// Auto detection of subclasses that use DrawCustom:
 		private static readonly HashSet<Type> customDrawers = null;
