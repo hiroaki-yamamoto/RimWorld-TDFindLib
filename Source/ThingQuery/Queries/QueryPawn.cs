@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
@@ -1216,6 +1216,22 @@ namespace TD_Find_Lib
 			(thing as Pawn)?.outfits?.CurrentApparelPolicy.filter.Allows(sel) ?? false;
 
 		private bool IsApparel(ThingDef def) => typeof(Apparel).IsAssignableFrom(def.thingClass);
+
+		protected override void DoChangeDropdown(bool forceAllOptions = false)
+		{
+			Find.WindowStack.Add(new Dialog_ChooseThingDef(
+				currentSel: sel,
+				onChosen: chosenDef =>
+				{
+					sel = chosenDef;
+					PostChosen();
+				},
+				allOptionsGetter: () => AllOptions(),
+				availableOptionsGetter: LimitToAvailableOptions ? () => AvailableOptions() : null,
+				forceAll: forceAllOptions,
+				title: Label
+			));
+		}
 	}
 
 	public class ThingQueryFoodRestrictionThing : ThingQueryCategorizedDropdown<ThingDef, string, ThingQueryThingDef, ThingQueryThingDefCategory>
@@ -1241,6 +1257,22 @@ namespace TD_Find_Lib
 
 		// From Dialog_ManageFoodPolicies.
 		private bool IsFood(ThingDef def) => def.GetStatValueAbstract(StatDefOf.Nutrition) > 0f;
+
+		protected override void DoChangeDropdown(bool forceAllOptions = false)
+		{
+			Find.WindowStack.Add(new Dialog_ChooseThingDef(
+				currentSel: sel,
+				onChosen: chosenDef =>
+				{
+					sel = chosenDef;
+					PostChosen();
+				},
+				allOptionsGetter: () => AllOptions(),
+				availableOptionsGetter: LimitToAvailableOptions ? () => AvailableOptions() : null,
+				forceAll: forceAllOptions,
+				title: Label
+			));
+		}
 	}
 
 
@@ -1282,6 +1314,22 @@ namespace TD_Find_Lib
 		}
 
 		private bool IsDrug(ThingDef def) => def.IsDrug;
+
+		protected override void DoChangeDropdown(bool forceAllOptions = false)
+		{
+			Find.WindowStack.Add(new Dialog_ChooseThingDef(
+				currentSel: sel,
+				onChosen: chosenDef =>
+				{
+					sel = chosenDef;
+					PostChosen();
+				},
+				allOptionsGetter: () => AllOptions(),
+				availableOptionsGetter: LimitToAvailableOptions ? () => AvailableOptions() : null,
+				forceAll: forceAllOptions,
+				title: Label
+			));
+		}
 	}
 
 	public class ThingQueryKeepInInventoryThing : ThingQueryCategorizedDropdown<ThingDef, string, ThingQueryThingDef, ThingQueryThingDefCategory>
@@ -1312,6 +1360,22 @@ namespace TD_Find_Lib
 		}
 
 		private bool IsDrug(ThingDef def) => def.IsDrug;
+
+		protected override void DoChangeDropdown(bool forceAllOptions = false)
+		{
+			Find.WindowStack.Add(new Dialog_ChooseThingDef(
+				currentSel: sel,
+				onChosen: chosenDef =>
+				{
+					sel = chosenDef;
+					PostChosen();
+				},
+				allOptionsGetter: () => AllOptions(),
+				availableOptionsGetter: LimitToAvailableOptions ? () => AvailableOptions() : null,
+				forceAll: forceAllOptions,
+				title: Label
+			));
+		}
 	}
 
 	public class ThingQueryWork : ThingQueryDropDown<WorkTypeDef>

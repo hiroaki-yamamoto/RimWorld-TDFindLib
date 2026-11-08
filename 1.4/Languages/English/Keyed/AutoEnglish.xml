@@ -193,4 +193,6 @@ You should only use this if you know what the code does. Usually, Custom Filter 
 	<TD.0Options>{0} options</TD.0Options>
 	<TD.NoOptions>No options!</TD.NoOptions>
 	
+	<TD.SelectThingDef>Select Item</TD.SelectThingDef>
+	<TD.Category>Category</TD.Category>
 </LanguageData>

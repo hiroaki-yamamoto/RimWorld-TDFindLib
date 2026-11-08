@@ -194,4 +194,6 @@ You should only use this if you know what the code does. Usually, Custom Filter 
 	<TD.NoOptions>No options!</TD.NoOptions>
 	<TD.DropwdownAllOptions>ALL OPTIONS</TD.DropwdownAllOptions>
 	
+	<TD.SelectThingDef>Select Item</TD.SelectThingDef>
+	<TD.Category>Category</TD.Category>
 </LanguageData>

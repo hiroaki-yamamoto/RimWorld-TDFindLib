@@ -898,7 +898,7 @@ namespace TD_Find_Lib
 			return selOptions;
 		}
 
-		private void DoChangeDropdown(bool forceAllOptions = false)
+		protected virtual void DoChangeDropdown(bool forceAllOptions = false)
 		{
 			List<FloatMenuOption> selOptions = new();
 

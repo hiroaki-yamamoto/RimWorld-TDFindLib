@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -1215,6 +1215,22 @@ namespace TD_Find_Lib
 				return TDWidgets.IntRangeUB(fullRect.RightHalfClamped(row.FinalX), id, ref stackRange);
 
 			return false;
+		}
+
+		protected override void DoChangeDropdown(bool forceAllOptions = false)
+		{
+			Find.WindowStack.Add(new Dialog_ChooseThingDef(
+				currentSel: sel,
+				onChosen: chosenDef =>
+				{
+					sel = chosenDef;
+					PostChosen();
+				},
+				allOptionsGetter: () => AllOptions(),
+				availableOptionsGetter: LimitToAvailableOptions ? () => AvailableOptions() : null,
+				forceAll: forceAllOptions,
+				title: Label
+			));
 		}
 	}
 
