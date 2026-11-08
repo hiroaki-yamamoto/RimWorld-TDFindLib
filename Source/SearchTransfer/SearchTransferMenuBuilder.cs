@@ -11,22 +11,36 @@ namespace TD_Find_Lib
 	/// </summary>
 	/// <remarks>
 	/// Follows the Single Responsibility Principle (SRP) by decoupling menu construction logic
-	/// from immediate-mode GUI button rendering.
+	/// from immediate-mode GUI button rendering, and the Dependency Inversion Principle (DIP)
+	/// by supporting dependency injection of <see cref="ISearchTransferRegistry"/> and <see cref="OptionFactory"/>.
 	/// </remarks>
 	public static class SearchTransferMenuBuilder
 	{
+		/// <summary>
+		/// Factory function used to instantiate <see cref="FloatMenuOption"/> instances.
+		/// Enables headless test execution without requiring active Unity font and GUI subsystems.
+		/// </summary>
+		public static Func<string, Action, FloatMenuOption> OptionFactory { get; set; } =
+			(label, action) => new FloatMenuOption(label, action);
+
 		/// <summary>
 		/// Builds the list of float menu options available for importing a single query search.
 		/// </summary>
 		/// <param name="handler">Callback to receive the imported search.</param>
 		/// <param name="source">The source identifier of the caller.</param>
 		/// <param name="cloneArgs">Arguments specifying how the search should be cloned upon import.</param>
+		/// <param name="registry">The registry containing search providers; defaults to <see cref="SearchTransferRegistry.Instance"/> if <c>null</c>.</param>
 		/// <returns>A list of <see cref="FloatMenuOption"/> instances.</returns>
-		public static List<FloatMenuOption> BuildImportSearchOptions(Action<QuerySearch> handler, string source = null, CloneArgs cloneArgs = default)
+		public static List<FloatMenuOption> BuildImportSearchOptions(
+			Action<QuerySearch> handler,
+			string source = null,
+			CloneArgs cloneArgs = default,
+			ISearchTransferRegistry registry = null)
 		{
 			List<FloatMenuOption> importOptions = new();
+			var activeRegistry = registry ?? SearchTransferRegistry.Instance;
 
-			foreach (ISearchProvider provider in SearchTransfer.providers)
+			foreach (ISearchProvider provider in activeRegistry.Providers)
 			{
 				if (SearchTransferSourceMatcher.IsMatch(provider.Source, source)) continue;
 
@@ -36,14 +50,14 @@ namespace TD_Find_Lib
 						continue;
 
 					case ISearchProvider.Method.Single:
-						importOptions.Add(new FloatMenuOption(provider.ProvideName, () =>
+						importOptions.Add(OptionFactory(provider.ProvideName, () =>
 						{
 							handler(provider.ProvideSingle().Clone(cloneArgs));
 						}));
 						continue;
 
 					case ISearchProvider.Method.Group:
-						importOptions.Add(new FloatMenuOption(provider.ProvideName, () =>
+						importOptions.Add(OptionFactory(provider.ProvideName, () =>
 						{
 							BuildImportFromListSubmenu(provider.ProvideGroup(), handler, cloneArgs);
 						}));
@@ -58,18 +72,18 @@ namespace TD_Find_Lib
 								.Select(group =>
 								{
 									return FloatSubMenu.NewMenu(group.name,
-										group.Select(x => new FloatMenuOption(x.name, () => handler(x.Clone(cloneArgs)))).ToList());
+										group.Select(x => OptionFactory(x.name, () => handler(x.Clone(cloneArgs)))).ToList());
 								}).ToList()));
 						}
 						else
 						{
-							importOptions.Add(new FloatMenuOption(provider.ProvideName, () =>
+							importOptions.Add(OptionFactory(provider.ProvideName, () =>
 							{
 								List<FloatMenuOption> submenuOptions = new();
 
 								foreach (SearchGroup group in provider.ProvideLibrary())
 									if (group.Any())
-										submenuOptions.Add(new FloatMenuOption("+ " + group.name, () => BuildImportFromListSubmenu(group, handler, cloneArgs)));
+										submenuOptions.Add(OptionFactory("+ " + group.name, () => BuildImportFromListSubmenu(group, handler, cloneArgs)));
 
 								Find.WindowStack.Add(new FloatMenu(submenuOptions));
 							}));
@@ -91,7 +105,7 @@ namespace TD_Find_Lib
 		{
 			List<FloatMenuOption> searchOptions = new();
 			foreach (QuerySearch search in searches)
-				searchOptions.Add(new FloatMenuOption(search.name, () => handler(search.Clone(cloneArgs))));
+				searchOptions.Add(OptionFactory(search.name, () => handler(search.Clone(cloneArgs))));
 
 			Find.WindowStack.Add(new FloatMenu(searchOptions));
 		}
@@ -101,19 +115,24 @@ namespace TD_Find_Lib
 		/// </summary>
 		/// <param name="search">The search to export.</param>
 		/// <param name="source">The source identifier of the caller.</param>
+		/// <param name="registry">The registry containing search receivers; defaults to <see cref="SearchTransferRegistry.Instance"/> if <c>null</c>.</param>
 		/// <returns>A list of <see cref="FloatMenuOption"/> instances.</returns>
-		public static List<FloatMenuOption> BuildExportSearchOptions(QuerySearch search, string source = null)
+		public static List<FloatMenuOption> BuildExportSearchOptions(
+			QuerySearch search,
+			string source = null,
+			ISearchTransferRegistry registry = null)
 		{
 			List<FloatMenuOption> exportOptions = new();
+			var activeRegistry = registry ?? SearchTransferRegistry.Instance;
 
-			foreach (ISearchReceiver receiver in SearchTransfer.receivers)
+			foreach (ISearchReceiver receiver in activeRegistry.Receivers)
 			{
 				if (SearchTransferSourceMatcher.IsMatch(receiver.Source, source)) continue;
 				if (!receiver.CanReceive()) continue;
 
 				exportOptions.Add(Settings.FloatSubMenuInstalled && receiver is ISearchReceiverFloat receiverFloat
 					? FloatSubMenu.NewMenu(receiver.ReceiveName, receiverFloat.ReceiveFloat(search.Clone(receiver.CloneArgs)))
-					: new FloatMenuOption(receiver.ReceiveName, () => receiver.Receive(search.Clone(receiver.CloneArgs))));
+					: OptionFactory(receiver.ReceiveName, () => receiver.Receive(search.Clone(receiver.CloneArgs))));
 			}
 
 			return exportOptions;
@@ -124,17 +143,22 @@ namespace TD_Find_Lib
 		/// </summary>
 		/// <param name="holder">The query holder to export.</param>
 		/// <param name="source">The source identifier of the caller.</param>
+		/// <param name="registry">The registry containing search receivers; defaults to <see cref="SearchTransferRegistry.Instance"/> if <c>null</c>.</param>
 		/// <returns>A list of <see cref="FloatMenuOption"/> instances.</returns>
-		public static List<FloatMenuOption> BuildExportHolderOptions(QueryHolder holder, string source = null)
+		public static List<FloatMenuOption> BuildExportHolderOptions(
+			QueryHolder holder,
+			string source = null,
+			ISearchTransferRegistry registry = null)
 		{
 			List<FloatMenuOption> exportOptions = new();
+			var activeRegistry = registry ?? SearchTransferRegistry.Instance;
 
-			foreach (ISearchReceiver receiver in SearchTransfer.receivers)
+			foreach (ISearchReceiver receiver in activeRegistry.Receivers)
 			{
 				if (SearchTransferSourceMatcher.IsMatch(receiver.Source, source)) continue;
 				if (!receiver.CanReceive()) continue;
 
-				exportOptions.Add(new FloatMenuOption(receiver.ReceiveName, () => receiver.Receive(holder.CloneAsSearch().Clone(receiver.CloneArgs))));
+				exportOptions.Add(OptionFactory(receiver.ReceiveName, () => receiver.Receive(holder.CloneAsSearch().Clone(receiver.CloneArgs))));
 			}
 
 			return exportOptions;
@@ -146,12 +170,18 @@ namespace TD_Find_Lib
 		/// <param name="handler">Callback to receive the imported group.</param>
 		/// <param name="source">The source identifier of the caller.</param>
 		/// <param name="cloneArgs">Clone parameters for the imported group.</param>
+		/// <param name="registry">The registry containing search providers; defaults to <see cref="SearchTransferRegistry.Instance"/> if <c>null</c>.</param>
 		/// <returns>A list of <see cref="FloatMenuOption"/> instances.</returns>
-		public static List<FloatMenuOption> BuildImportSearchGroupOptions(Action<SearchGroup> handler, string source, CloneArgs cloneArgs = default)
+		public static List<FloatMenuOption> BuildImportSearchGroupOptions(
+			Action<SearchGroup> handler,
+			string source,
+			CloneArgs cloneArgs = default,
+			ISearchTransferRegistry registry = null)
 		{
 			List<FloatMenuOption> importOptions = new();
+			var activeRegistry = registry ?? SearchTransferRegistry.Instance;
 
-			foreach (ISearchProvider provider in SearchTransfer.providers)
+			foreach (ISearchProvider provider in activeRegistry.Providers)
 			{
 				if (SearchTransferSourceMatcher.IsMatch(provider.Source, source)) continue;
 
@@ -161,7 +191,7 @@ namespace TD_Find_Lib
 					case ISearchProvider.Method.Single:
 						continue;
 					case ISearchProvider.Method.Group:
-						importOptions.Add(new FloatMenuOption(provider.ProvideName, () =>
+						importOptions.Add(OptionFactory(provider.ProvideName, () =>
 						{
 							handler(provider.ProvideGroup().Clone(cloneArgs));
 						}));
@@ -174,7 +204,7 @@ namespace TD_Find_Lib
 								.Where(group => group.Any())
 								.Select(group =>
 								{
-									return new FloatMenuOption(group.name, () =>
+									return OptionFactory(group.name, () =>
 									{
 										handler(group.Clone(cloneArgs));
 									});
@@ -182,13 +212,13 @@ namespace TD_Find_Lib
 						}
 						else
 						{
-							importOptions.Add(new FloatMenuOption(provider.ProvideName, () =>
+							importOptions.Add(OptionFactory(provider.ProvideName, () =>
 							{
 								List<FloatMenuOption> submenuOptions = new();
 
 								foreach (SearchGroup group in provider.ProvideLibrary())
 								{
-									submenuOptions.Add(new FloatMenuOption(group.name, () =>
+									submenuOptions.Add(OptionFactory(group.name, () =>
 									{
 										handler(group.Clone(cloneArgs));
 									}));
@@ -209,19 +239,24 @@ namespace TD_Find_Lib
 		/// </summary>
 		/// <param name="group">The search group to export.</param>
 		/// <param name="source">The source identifier of the caller.</param>
+		/// <param name="registry">The registry containing search receivers; defaults to <see cref="SearchTransferRegistry.Instance"/> if <c>null</c>.</param>
 		/// <returns>A list of <see cref="FloatMenuOption"/> instances.</returns>
-		public static List<FloatMenuOption> BuildExportSearchGroupOptions(SearchGroup group, string source = null)
+		public static List<FloatMenuOption> BuildExportSearchGroupOptions(
+			SearchGroup group,
+			string source = null,
+			ISearchTransferRegistry registry = null)
 		{
 			List<FloatMenuOption> exportOptions = new();
+			var activeRegistry = registry ?? SearchTransferRegistry.Instance;
 
-			foreach (ISearchGroupReceiver receiver in SearchTransfer.groupReceivers)
+			foreach (ISearchGroupReceiver receiver in activeRegistry.GroupReceivers)
 			{
 				if (SearchTransferSourceMatcher.IsMatch(receiver.Source, source)) continue;
 				if (!receiver.CanReceive()) continue;
 
 				exportOptions.Add(Settings.FloatSubMenuInstalled && receiver is ISearchGroupReceiverFloat receiverFloat
 					? FloatSubMenu.NewMenu(receiver.ReceiveName, receiverFloat.ReceiveFloat(group.Clone(receiver.CloneArgs)))
-					: new FloatMenuOption(receiver.ReceiveName, () => receiver.Receive(group.Clone(receiver.CloneArgs))));
+					: OptionFactory(receiver.ReceiveName, () => receiver.Receive(group.Clone(receiver.CloneArgs))));
 			}
 
 			return exportOptions;
@@ -233,12 +268,18 @@ namespace TD_Find_Lib
 		/// <param name="handler">Callback to receive the imported library.</param>
 		/// <param name="source">The source identifier of the caller.</param>
 		/// <param name="cloneArgs">Clone parameters for each group in the library.</param>
+		/// <param name="registry">The registry containing search providers; defaults to <see cref="SearchTransferRegistry.Instance"/> if <c>null</c>.</param>
 		/// <returns>A list of <see cref="FloatMenuOption"/> instances.</returns>
-		public static List<FloatMenuOption> BuildImportSearchLibraryOptions(Action<List<SearchGroup>> handler, string source, CloneArgs cloneArgs = default)
+		public static List<FloatMenuOption> BuildImportSearchLibraryOptions(
+			Action<List<SearchGroup>> handler,
+			string source,
+			CloneArgs cloneArgs = default,
+			ISearchTransferRegistry registry = null)
 		{
 			List<FloatMenuOption> importOptions = new();
+			var activeRegistry = registry ?? SearchTransferRegistry.Instance;
 
-			foreach (ISearchProvider provider in SearchTransfer.providers)
+			foreach (ISearchProvider provider in activeRegistry.Providers)
 			{
 				if (SearchTransferSourceMatcher.IsMatch(provider.Source, source)) continue;
 
@@ -249,7 +290,7 @@ namespace TD_Find_Lib
 					case ISearchProvider.Method.Group:
 						continue;
 					case ISearchProvider.Method.Library:
-						importOptions.Add(new FloatMenuOption(provider.ProvideName, () =>
+						importOptions.Add(OptionFactory(provider.ProvideName, () =>
 						{
 							handler(provider.ProvideLibrary().Select(g => g.Clone(cloneArgs)).ToList());
 						}));
@@ -265,17 +306,22 @@ namespace TD_Find_Lib
 		/// </summary>
 		/// <param name="library">The list of search groups to export.</param>
 		/// <param name="source">The source identifier of the caller.</param>
+		/// <param name="registry">The registry containing search receivers; defaults to <see cref="SearchTransferRegistry.Instance"/> if <c>null</c>.</param>
 		/// <returns>A list of <see cref="FloatMenuOption"/> instances.</returns>
-		public static List<FloatMenuOption> BuildExportSearchLibraryOptions(List<SearchGroup> library, string source = null)
+		public static List<FloatMenuOption> BuildExportSearchLibraryOptions(
+			List<SearchGroup> library,
+			string source = null,
+			ISearchTransferRegistry registry = null)
 		{
 			List<FloatMenuOption> exportOptions = new();
+			var activeRegistry = registry ?? SearchTransferRegistry.Instance;
 
-			foreach (ISearchLibraryReceiver receiver in SearchTransfer.libraryReceivers)
+			foreach (ISearchLibraryReceiver receiver in activeRegistry.LibraryReceivers)
 			{
 				if (SearchTransferSourceMatcher.IsMatch(receiver.Source, source)) continue;
 				if (!receiver.CanReceive()) continue;
 
-				exportOptions.Add(new FloatMenuOption(receiver.ReceiveName,
+				exportOptions.Add(OptionFactory(receiver.ReceiveName,
 					() => receiver.Receive(
 						library.Select(g => g.Clone(receiver.CloneArgs)).ToList()
 					)));

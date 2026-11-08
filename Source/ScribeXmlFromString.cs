@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Xml;
 using System.Collections.Generic;
 using System.Linq;
@@ -25,8 +25,8 @@ namespace TD_Find_Lib
 
 
 		// Validate before you load!
-		public static bool IsValid<T>(string xmlText) => xmlText.StartsWith($"<{typeof(T)}>");
-		public static bool IsValidList<T>(string xmlText) => xmlText.StartsWith($"<{ListPrefix}{typeof(T)}>");
+		public static bool IsValid<T>(string xmlText) => !string.IsNullOrEmpty(xmlText) && xmlText.StartsWith($"<{typeof(T)}>");
+		public static bool IsValidList<T>(string xmlText) => !string.IsNullOrEmpty(xmlText) && xmlText.StartsWith($"<{ListPrefix}{typeof(T)}>");
 
 
 		// Load!

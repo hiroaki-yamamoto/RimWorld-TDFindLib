@@ -70,7 +70,8 @@ namespace TD_Find_Lib
 
 		private bool enabled = true; //simply turn off but keep in list
 		public virtual bool Enabled => enabled && DisableReasonCurMap == null;
-		public static readonly Color DisabledOverlayColor = Widgets.WindowBGFillColor * new Color(1,1,1,.5f);
+		private static Color? _disabledOverlayColor;
+		public static Color DisabledOverlayColor => _disabledOverlayColor ??= Widgets.WindowBGFillColor * new Color(1, 1, 1, .5f);
 
 		private bool _include = true; //or exclude
 		public bool include
