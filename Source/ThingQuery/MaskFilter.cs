@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text;
 using UnityEngine;
 using Verse;
@@ -90,7 +91,7 @@ namespace TD_Find_Lib
 			if (Widgets.ButtonText(rect, label))
 			{
 				List<FloatMenuOption> layerOptions = new();
-				foreach (T option in options ?? Enum.GetValues(typeof(T)).OfType<T>().Where(t => (int)(object)t != 0))
+				foreach (T option in options ?? Enum.GetValues(typeof(T)).OfType<T>().Where(t => Convert.ToUInt64(t) != 0))
 				{
 					layerOptions.Add(new FloatMenuOptionAndRefresh(
 						MakeLabel(option),
@@ -236,32 +237,85 @@ namespace TD_Find_Lib
 	}
 
 	/// <summary>
-	/// Manages dual-mask filtering for bitwise Enum flag combinations.
-	/// Caches integer masks internally to completely eliminate boxing allocations during game-tick item evaluation.
+	/// Manages dual-mask filtering for bitwise Enum flag combinations across all enum underlying types.
+	/// Caches 64-bit integer bitmasks internally to completely eliminate boxing allocations during game-tick item evaluation
+	/// and safely handle any enum backing type (byte, sbyte, short, ushort, int, uint, long, ulong).
 	/// </summary>
 	/// <typeparam name="T">The concrete Enum type.</typeparam>
 	public class MaskFilterEnum<T> : MaskFilter<T, T> where T : Enum
 	{
-		private int _mustHaveInt;
-		private int _cantHaveInt;
+		private ulong _mustHaveMask;
+		private ulong _cantHaveMask;
 
-		private void UpdateCachedInts()
+		/// <summary>
+		/// Converts an enum value to a 64-bit unsigned integer without boxing allocations across all enum primitive sizes.
+		/// </summary>
+		/// <param name="value">The enum value to convert.</param>
+		/// <returns>A 64-bit unsigned integer bitmask representation.</returns>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		private static ulong ToUInt64(T value)
 		{
-			_mustHaveInt = (int)(object)mustHave;
-			_cantHaveInt = (int)(object)cantHave;
+			return Unsafe.SizeOf<T>() switch
+			{
+				1 => Unsafe.As<T, byte>(ref value),
+				2 => Unsafe.As<T, ushort>(ref value),
+				4 => Unsafe.As<T, uint>(ref value),
+				8 => Unsafe.As<T, ulong>(ref value),
+				_ => Convert.ToUInt64(value)
+			};
+		}
+
+		/// <summary>
+		/// Converts a 64-bit unsigned integer bitmask back to an enum value without boxing allocations.
+		/// </summary>
+		/// <param name="raw">The 64-bit unsigned integer bitmask.</param>
+		/// <returns>The reconstructed enum value of type <typeparamref name="T"/>.</returns>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		private static T FromUInt64(ulong raw)
+		{
+			switch (Unsafe.SizeOf<T>())
+			{
+				case 1:
+				{
+					byte b = (byte)raw;
+					return Unsafe.As<byte, T>(ref b);
+				}
+				case 2:
+				{
+					ushort u = (ushort)raw;
+					return Unsafe.As<ushort, T>(ref u);
+				}
+				case 4:
+				{
+					uint u = (uint)raw;
+					return Unsafe.As<uint, T>(ref u);
+				}
+				case 8:
+				{
+					return Unsafe.As<ulong, T>(ref raw);
+				}
+				default:
+					return (T)Enum.ToObject(typeof(T), raw);
+			}
+		}
+
+		private void UpdateCachedMasks()
+		{
+			_mustHaveMask = ToUInt64(mustHave);
+			_cantHaveMask = ToUInt64(cantHave);
 		}
 
 		public MaskFilterEnum()
 		{
-			UpdateCachedInts();
+			UpdateCachedMasks();
 			SetLabel();
 		}
 
 		public override MaskFilter<T, T> Clone()
 		{
 			MaskFilterEnum<T> clone = (MaskFilterEnum<T>)base.Clone();
-			clone._mustHaveInt = _mustHaveInt;
-			clone._cantHaveInt = _cantHaveInt;
+			clone._mustHaveMask = _mustHaveMask;
+			clone._cantHaveMask = _cantHaveMask;
 			return clone;
 		}
 
@@ -272,18 +326,18 @@ namespace TD_Find_Lib
 			Scribe_Values.Look(ref mustHave, "mustHave");
 			Scribe_Values.Look(ref cantHave, "cannotHave");
 
-			UpdateCachedInts();
+			UpdateCachedMasks();
 		}
 
 		/// <inheritdoc />
 		/// <remarks>
 		/// <para>Time Complexity: O(1) bitwise operations.</para>
-		/// <para>Space Complexity: O(1) with zero boxing allocations due to cached integer bitmasks.</para>
+		/// <para>Space Complexity: O(1) with zero boxing allocations due to cached bitmasks and direct memory reinterpretation.</para>
 		/// </remarks>
 		public override bool AppliesTo(T check)
 		{
-			int checkInt = (int)(object)check;
-			return ((_mustHaveInt & checkInt) == _mustHaveInt) && ((_cantHaveInt & checkInt) == 0);
+			ulong checkMask = ToUInt64(check);
+			return ((_mustHaveMask & checkMask) == _mustHaveMask) && ((_cantHaveMask & checkMask) == 0);
 		}
 
 		private readonly string defaultLabel = default(T).ToString();
@@ -302,19 +356,22 @@ namespace TD_Find_Lib
 			return result;
 		}
 
-		protected override bool Contains(T group, T option) =>
-			group.HasFlag(option);
+		protected override bool Contains(T group, T option)
+		{
+			ulong optMask = ToUInt64(option);
+			return optMask == 0 || (ToUInt64(group) & optMask) == optMask;
+		}
 
 		protected override void Remove(ref T group, T option)
 		{
-			group = (T)(object)(((int)(object)group) & (~(int)(object)option));
-			UpdateCachedInts();
+			group = FromUInt64(ToUInt64(group) & ~ToUInt64(option));
+			UpdateCachedMasks();
 		}
 
 		protected override void Add(ref T group, T option)
 		{
-			group = (T)(object)(((int)(object)group) | ((int)(object)option));
-			UpdateCachedInts();
+			group = FromUInt64(ToUInt64(group) | ToUInt64(option));
+			UpdateCachedMasks();
 		}
 	}
 }

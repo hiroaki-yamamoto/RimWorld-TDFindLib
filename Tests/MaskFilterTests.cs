@@ -174,5 +174,92 @@ namespace TD_Find_Lib.Tests
 			Assert.IsTrue(clone.MustContains(defA));
 			Assert.IsTrue(clone.MustContains(defB));
 		}
+
+		[Flags]
+		public enum TestByteFlags : byte
+		{
+			None = 0,
+			OptionA = 1,
+			OptionB = 2,
+			OptionC = 4,
+			OptionD = 8
+		}
+
+		[Flags]
+		public enum TestLongFlags : ulong
+		{
+			None = 0,
+			LowBit = 1UL,
+			HighBit = 1UL << 62
+		}
+
+		/// <summary>
+		/// Verifies that <see cref="MaskFilterEnum{T}"/> functions correctly with <see cref="Verse.Gender"/> (byte-backed enum).
+		/// Prevents InvalidCastException during initialization and query evaluation.
+		/// </summary>
+		[TestMethod]
+		public void MaskFilterEnum_VerseGender_InitializesAndEvaluatesCorrectly()
+		{
+			// Arrange & Act (instantiation triggered InvalidCastException prior to fix)
+			MaskFilterEnum<Gender> filter = new();
+
+			// Default should apply to any gender
+			Assert.IsTrue(filter.AppliesTo(Gender.None));
+			Assert.IsTrue(filter.AppliesTo(Gender.Male));
+			Assert.IsTrue(filter.AppliesTo(Gender.Female));
+
+			// Must be Male
+			filter.AddMust(Gender.Male);
+			Assert.IsTrue(filter.MustContains(Gender.Male));
+			Assert.IsTrue(filter.AppliesTo(Gender.Male));
+			Assert.IsFalse(filter.AppliesTo(Gender.Female));
+			Assert.IsFalse(filter.AppliesTo(Gender.None));
+
+			// Prohibit Female
+			filter.AddCant(Gender.Female);
+			Assert.IsTrue(filter.CantContains(Gender.Female));
+			Assert.IsTrue(filter.AppliesTo(Gender.Male));
+			Assert.IsFalse(filter.AppliesTo(Gender.Female));
+
+			// Clone should retain flags
+			var clone = (MaskFilterEnum<Gender>)filter.Clone();
+			Assert.IsTrue(clone.MustContains(Gender.Male));
+			Assert.IsTrue(clone.CantContains(Gender.Female));
+			Assert.IsTrue(clone.AppliesTo(Gender.Male));
+		}
+
+		/// <summary>
+		/// Verifies bitmask evaluation and flag manipulation on byte-backed enum flags.
+		/// </summary>
+		[TestMethod]
+		public void MaskFilterEnum_ByteFlags_EvaluatesAndManipulatesCorrectly()
+		{
+			MaskFilterEnum<TestByteFlags> filter = new();
+			filter.AddMust(TestByteFlags.OptionA);
+			filter.AddCant(TestByteFlags.OptionC);
+
+			Assert.IsTrue(filter.AppliesTo(TestByteFlags.OptionA | TestByteFlags.OptionB));
+			Assert.IsFalse(filter.AppliesTo(TestByteFlags.OptionA | TestByteFlags.OptionC));
+			Assert.IsFalse(filter.AppliesTo(TestByteFlags.OptionB));
+
+			filter.RemoveMust(TestByteFlags.OptionA);
+			Assert.IsFalse(filter.MustContains(TestByteFlags.OptionA));
+			Assert.IsTrue(filter.AppliesTo(TestByteFlags.OptionB));
+		}
+
+		/// <summary>
+		/// Verifies bitmask evaluation on 64-bit unsigned enum flags.
+		/// </summary>
+		[TestMethod]
+		public void MaskFilterEnum_LongFlags_EvaluatesHighBitsCorrectly()
+		{
+			MaskFilterEnum<TestLongFlags> filter = new();
+			filter.AddMust(TestLongFlags.HighBit);
+			filter.AddCant(TestLongFlags.LowBit);
+
+			Assert.IsTrue(filter.AppliesTo(TestLongFlags.HighBit));
+			Assert.IsFalse(filter.AppliesTo(TestLongFlags.HighBit | TestLongFlags.LowBit));
+			Assert.IsFalse(filter.AppliesTo(TestLongFlags.LowBit));
+		}
 	}
 }

@@ -186,6 +186,7 @@ namespace TD_Find_Lib
 				}
 				else
 				{
+					queries.RemoveAll(f => f == null);
 					foreach (var f in queries)
 						f.parent = parent;
 				}
@@ -197,7 +198,10 @@ namespace TD_Find_Lib
 			HeldQueries clone = new(newParent);
 
 			foreach (var f in queries)
-				clone.Add(f.MakeClone(), remake: false);
+			{
+				if (f != null)
+					clone.Add(f.MakeClone(), remake: false);
+			}
 
 			clone.matchAllQueries = matchAllQueries;
 			clone.anyMin = anyMin;
@@ -211,8 +215,12 @@ namespace TD_Find_Lib
 			matchAllQueries = otherHolder.matchAllQueries;
 			anyMin = otherHolder.anyMin;
 
-			foreach (var f in queries)
-				f.parent = parent;
+			if (queries != null)
+			{
+				queries.RemoveAll(f => f == null);
+				foreach (var f in queries)
+					f.parent = parent;
+			}
 		}
 
 

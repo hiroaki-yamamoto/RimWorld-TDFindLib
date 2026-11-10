@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Reflection;
 using System.Collections.Generic;
 using System.Linq;
@@ -1102,7 +1102,7 @@ namespace TD_Find_Lib
 			}
 			else
 			{
-				return mask.mustHave.Equals(objEnum);
+				return EqualityComparer<TEnum>.Default.Equals(mask.mustHave, objEnum);
 			}
 		}
 
