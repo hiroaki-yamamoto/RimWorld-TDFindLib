@@ -7,15 +7,25 @@ using RimWorld;
 namespace TD_Find_Lib
 {
 	/// <summary>
-	/// Represents a pre-processed search candidate for a <see cref="ThingDef"/>,
+	/// Represents a pre-processed search candidate for a <see cref="ThingDef"/> or a category "(Any)" option,
 	/// storing normalized lower-case search strings to eliminate string allocations during filtering.
 	/// </summary>
 	public sealed class ThingSearchCandidate
 	{
 		/// <summary>
-		/// Gets the underlying <see cref="ThingDef"/>.
+		/// Gets the underlying <see cref="ThingDef"/>, or <c>null</c> when this candidate represents a category "(Any)" option.
 		/// </summary>
 		public ThingDef Def { get; }
+
+		/// <summary>
+		/// Gets the category key if this candidate represents a category "(Any)" option; otherwise <c>null</c>.
+		/// </summary>
+		public string CategoryKey { get; }
+
+		/// <summary>
+		/// Gets a value indicating whether this candidate represents a category "(Any)" option.
+		/// </summary>
+		public bool IsCategory => CategoryKey != null;
 
 		/// <summary>
 		/// Gets the user-facing display label.
@@ -28,7 +38,7 @@ namespace TD_Find_Lib
 		public string SearchLabel { get; }
 
 		/// <summary>
-		/// Gets the internal defName of the <see cref="ThingDef"/>.
+		/// Gets the internal defName of the <see cref="ThingDef"/>, or an empty string for category options.
 		/// </summary>
 		public string DefName { get; }
 
@@ -38,7 +48,7 @@ namespace TD_Find_Lib
 		public string SearchDefName { get; }
 
 		/// <summary>
-		/// Gets the source Mod name that introduced this item.
+		/// Gets the source Mod name that introduced this item, or an empty string for category options.
 		/// </summary>
 		public string ModName { get; }
 
@@ -58,13 +68,14 @@ namespace TD_Find_Lib
 		public string SearchCategory { get; }
 
 		/// <summary>
-		/// Initializes a new instance of the <see cref="ThingSearchCandidate"/> class.
+		/// Initializes a new instance of the <see cref="ThingSearchCandidate"/> class for a <see cref="ThingDef"/>.
 		/// </summary>
 		/// <param name="def">The target <see cref="ThingDef"/>.</param>
 		public ThingSearchCandidate(ThingDef def)
 		{
 			Def = def ?? throw new ArgumentNullException(nameof(def));
-			
+			CategoryKey = null;
+
 			string label = null;
 			try
 			{
@@ -98,6 +109,32 @@ namespace TD_Find_Lib
 			}
 			CategoryName = cat;
 			SearchCategory = cat.ToLowerInvariant();
+		}
+
+		/// <summary>
+		/// Initializes a new instance of the <see cref="ThingSearchCandidate"/> class for a category "(Any)" option.
+		/// </summary>
+		/// <param name="categoryKey">The category identifier matching <see cref="ThingQueryThingDefCategory.CategoryFor"/>.</param>
+		/// <param name="displayLabel">The localized display label (e.g. "Weapons (Any)").</param>
+		public ThingSearchCandidate(string categoryKey, string displayLabel)
+		{
+			if (string.IsNullOrEmpty(categoryKey))
+				throw new ArgumentException("Category key must not be null or empty.", nameof(categoryKey));
+
+			Def = null;
+			CategoryKey = categoryKey;
+
+			Label = string.IsNullOrEmpty(displayLabel) ? categoryKey : displayLabel;
+			SearchLabel = Label.ToLowerInvariant();
+
+			DefName = "";
+			SearchDefName = "";
+
+			ModName = "";
+			SearchModName = "";
+
+			CategoryName = categoryKey;
+			SearchCategory = categoryKey.ToLowerInvariant();
 		}
 
 		/// <summary>
@@ -162,6 +199,7 @@ namespace TD_Find_Lib
 	public static class ThingDefSearchCache
 	{
 		private static readonly Dictionary<ThingDef, ThingSearchCandidate> s_cache = new();
+		private static readonly Dictionary<(string categoryKey, string displayLabel), ThingSearchCandidate> s_categoryCache = new();
 		private static readonly object s_lock = new();
 
 		/// <summary>
@@ -180,6 +218,31 @@ namespace TD_Find_Lib
 				{
 					candidate = new ThingSearchCandidate(def);
 					s_cache[def] = candidate;
+				}
+				return candidate;
+			}
+		}
+
+		/// <summary>
+		/// Retrieves an existing category "(Any)" <see cref="ThingSearchCandidate"/> or creates and caches a new one.
+		/// </summary>
+		/// <param name="categoryKey">The category key.</param>
+		/// <param name="displayLabel">The display label shown in the list.</param>
+		/// <returns>The cached category candidate instance, or null if <paramref name="categoryKey"/> is null or empty.</returns>
+		public static ThingSearchCandidate GetOrCreateCategory(string categoryKey, string displayLabel)
+		{
+			if (string.IsNullOrEmpty(categoryKey))
+				return null;
+
+			string normalizedLabel = string.IsNullOrEmpty(displayLabel) ? categoryKey : displayLabel;
+			var key = (categoryKey, normalizedLabel);
+
+			lock (s_lock)
+			{
+				if (!s_categoryCache.TryGetValue(key, out var candidate))
+				{
+					candidate = new ThingSearchCandidate(categoryKey, normalizedLabel);
+					s_categoryCache[key] = candidate;
 				}
 				return candidate;
 			}
@@ -208,6 +271,66 @@ namespace TD_Find_Lib
 		}
 
 		/// <summary>
+		/// Extracts unique category "(Any)" candidates from a sequence of <see cref="ThingDef"/> candidates.
+		/// </summary>
+		/// <param name="defCandidates">The source <see cref="ThingDef"/> candidates.</param>
+		/// <param name="anyLabel">Localized text for "Any" (e.g. from <c>TD.AnyOption</c>).</param>
+		/// <returns>A list of distinct category "(Any)" candidates.</returns>
+		public static List<ThingSearchCandidate> GetCategoryCandidates(
+			IEnumerable<ThingSearchCandidate> defCandidates,
+			string anyLabel = "Any")
+		{
+			var list = new List<ThingSearchCandidate>();
+			if (defCandidates == null)
+				return list;
+
+			string effectiveAnyLabel = string.IsNullOrEmpty(anyLabel) ? "Any" : anyLabel;
+			var seenCategories = new HashSet<string>();
+
+			foreach (var candidate in defCandidates)
+			{
+				string category = candidate?.CategoryName;
+				if (!string.IsNullOrEmpty(category) && seenCategories.Add(category))
+				{
+					string displayLabel = $"{category} ({effectiveAnyLabel})";
+					list.Add(GetOrCreateCategory(category, displayLabel));
+				}
+			}
+
+			return list;
+		}
+
+		/// <summary>
+		/// Builds a sorted candidate list from <paramref name="defs"/>, optionally prepending category "(Any)" candidates.
+		/// </summary>
+		/// <param name="defs">The sequence of <see cref="ThingDef"/> options.</param>
+		/// <param name="includeCategories">Whether to include category "(Any)" options at the start of the list.</param>
+		/// <param name="anyLabel">Localized text for "Any" (e.g. from <c>TD.AnyOption</c>).</param>
+		/// <returns>A combined list with sorted category candidates (if requested) followed by sorted def candidates.</returns>
+		public static List<ThingSearchCandidate> GetCandidatesWithCategories(
+			IEnumerable<ThingDef> defs,
+			bool includeCategories,
+			string anyLabel = "Any")
+		{
+			List<ThingSearchCandidate> defCandidates = GetCandidates(defs);
+			defCandidates.Sort(CompareByLabel);
+
+			if (!includeCategories || defCandidates.Count == 0)
+				return defCandidates;
+
+			List<ThingSearchCandidate> categoryCandidates = GetCategoryCandidates(defCandidates, anyLabel);
+			categoryCandidates.Sort(CompareByLabel);
+
+			var combined = new List<ThingSearchCandidate>(categoryCandidates.Count + defCandidates.Count);
+			combined.AddRange(categoryCandidates);
+			combined.AddRange(defCandidates);
+			return combined;
+		}
+
+		private static int CompareByLabel(ThingSearchCandidate a, ThingSearchCandidate b) =>
+			string.Compare(a.Label, b.Label, StringComparison.CurrentCultureIgnoreCase);
+
+		/// <summary>
 		/// Clears the candidate cache. Useful during tests or when mod definitions reload.
 		/// </summary>
 		public static void ClearCache()
@@ -215,6 +338,7 @@ namespace TD_Find_Lib
 			lock (s_lock)
 			{
 				s_cache.Clear();
+				s_categoryCache.Clear();
 			}
 		}
 	}

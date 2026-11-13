@@ -17,9 +17,12 @@ namespace TD_Find_Lib
 		private const float RowHeight = 36f;
 		private const float IconSize = 30f;
 		private const string SearchInputControlName = "TD_ChooseThingDef_SearchInput";
+		private static readonly Color CategoryTintColor = Color.Lerp(Color.white, Color.yellow, 0.35f);
 
 		private readonly Action<ThingDef> onChosen;
 		private readonly ThingDef currentSel;
+		private readonly Action<string> onCategoryChosen;
+		private readonly string currentCategorySel;
 		private readonly Func<IEnumerable<ThingDef>> allOptionsGetter;
 		private readonly Func<IEnumerable<ThingDef>> availableOptionsGetter;
 		private readonly string dialogTitle;
@@ -45,16 +48,22 @@ namespace TD_Find_Lib
 		/// <param name="availableOptionsGetter">Optional delegate returning only defs currently available in the game.</param>
 		/// <param name="forceAll">Whether to start with the full list instead of available-only.</param>
 		/// <param name="title">Optional window title.</param>
+		/// <param name="currentCategorySel">The currently selected category key when a category "(Any)" option is active.</param>
+		/// <param name="onCategoryChosen">Optional callback executed when a category "(Any)" option is confirmed.</param>
 		public Dialog_ChooseThingDef(
 			ThingDef currentSel,
 			Action<ThingDef> onChosen,
 			Func<IEnumerable<ThingDef>> allOptionsGetter,
 			Func<IEnumerable<ThingDef>> availableOptionsGetter = null,
 			bool forceAll = false,
-			string title = null)
+			string title = null,
+			string currentCategorySel = null,
+			Action<string> onCategoryChosen = null)
 		{
 			this.currentSel = currentSel;
 			this.onChosen = onChosen;
+			this.currentCategorySel = currentCategorySel;
+			this.onCategoryChosen = onCategoryChosen;
 			this.allOptionsGetter = allOptionsGetter;
 			this.availableOptionsGetter = availableOptionsGetter;
 			this.dialogTitle = title ?? "TD.SelectThingDef".Translate();
@@ -91,7 +100,7 @@ namespace TD_Find_Lib
 				{
 					if (matchedCandidates.Count > 0)
 					{
-						Choose(matchedCandidates[0].Def);
+						Choose(matchedCandidates[0]);
 						Event.current.Use();
 						return;
 					}
@@ -197,14 +206,26 @@ namespace TD_Find_Lib
 					Widgets.DrawHighlightIfMouseover(rowRect);
 
 					// Current selection highlight
-					if (candidate.Def == currentSel)
+					bool isSelected = candidate.IsCategory
+						? currentCategorySel != null && candidate.CategoryKey == currentCategorySel
+						: currentCategorySel == null && currentSel != null && candidate.Def == currentSel;
+					if (isSelected)
 					{
 						Widgets.DrawHighlightSelected(rowRect);
 					}
 
-					// Def Icon
+					// Def Icon or Category Icon
 					Rect iconRect = new Rect(rowRect.x + 4f, rowRect.y + (RowHeight - IconSize) / 2f, IconSize, IconSize);
-					Widgets.DefIcon(iconRect, candidate.Def);
+					if (candidate.IsCategory)
+					{
+						GUI.color = CategoryTintColor;
+						GUI.DrawTexture(iconRect, FindTex.List);
+						GUI.color = Color.white;
+					}
+					else
+					{
+						Widgets.DefIcon(iconRect, candidate.Def);
+					}
 
 					// Label & defName
 					float textStartX = iconRect.xMax + 8f;
@@ -213,7 +234,10 @@ namespace TD_Find_Lib
 
 					Rect labelRect = new Rect(textStartX, rowRect.y + 4f, textWidth, 24f);
 					Text.Anchor = TextAnchor.MiddleLeft;
+					if (candidate.IsCategory)
+						GUI.color = CategoryTintColor;
 					Widgets.Label(labelRect, candidate.Label);
+					GUI.color = Color.white;
 
 					// defName caption (gray)
 					if (!string.IsNullOrEmpty(candidate.DefName))
@@ -232,7 +256,9 @@ namespace TD_Find_Lib
 					Rect metaRect = new Rect(rowRect.width - rightMetaWidth, rowRect.y + 4f, rightMetaWidth - 8f, 24f);
 					Text.Anchor = TextAnchor.MiddleRight;
 					GUI.color = new Color(0.65f, 0.65f, 0.65f);
-					string metaText = !string.IsNullOrEmpty(candidate.ModName) ? candidate.ModName : candidate.CategoryName;
+					string metaText = candidate.IsCategory
+						? "TD.Category".Translate().ToString()
+						: (!string.IsNullOrEmpty(candidate.ModName) ? candidate.ModName : candidate.CategoryName);
 					Widgets.Label(metaRect, metaText);
 					GUI.color = Color.white;
 					Text.Anchor = TextAnchor.UpperLeft;
@@ -240,18 +266,26 @@ namespace TD_Find_Lib
 					// Tooltip
 					if (Mouse.IsOver(rowRect))
 					{
-						string tip = $"{candidate.Label}\n<color=#808080>({candidate.DefName})</color>";
-						if (!string.IsNullOrEmpty(candidate.ModName))
-							tip += $"\nMod: {candidate.ModName}";
-						if (!string.IsNullOrEmpty(candidate.CategoryName))
-							tip += $"\n{"TD.Category".Translate()}: {candidate.CategoryName}";
+						string tip;
+						if (candidate.IsCategory)
+						{
+							tip = $"{candidate.Label}\n{"TD.Category".Translate()}: {candidate.CategoryName}";
+						}
+						else
+						{
+							tip = $"{candidate.Label}\n<color=#808080>({candidate.DefName})</color>";
+							if (!string.IsNullOrEmpty(candidate.ModName))
+								tip += $"\nMod: {candidate.ModName}";
+							if (!string.IsNullOrEmpty(candidate.CategoryName))
+								tip += $"\n{"TD.Category".Translate()}: {candidate.CategoryName}";
+						}
 						TooltipHandler.TipRegion(rowRect, tip);
 					}
 
 					// Click action
 					if (Widgets.ButtonInvisible(rowRect))
 					{
-						Choose(candidate.Def);
+						Choose(candidate);
 						break;
 					}
 
@@ -263,11 +297,24 @@ namespace TD_Find_Lib
 			Widgets.EndScrollView();
 		}
 
-		private void Choose(ThingDef def)
+		private void Choose(ThingSearchCandidate candidate)
 		{
-			if (def != null)
+			if (candidate == null)
+				return;
+
+			if (candidate.IsCategory)
 			{
-				onChosen?.Invoke(def);
+				if (onCategoryChosen != null)
+				{
+					onCategoryChosen.Invoke(candidate.CategoryKey);
+					Close();
+				}
+				return;
+			}
+
+			if (candidate.Def != null)
+			{
+				onChosen?.Invoke(candidate.Def);
 				Close();
 			}
 		}
@@ -299,8 +346,10 @@ namespace TD_Find_Lib
 					sourceDefs = allOptionsGetter?.Invoke() ?? Enumerable.Empty<ThingDef>();
 				}
 
-				baseCandidates = ThingDefSearchCache.GetCandidates(sourceDefs);
-				baseCandidates.Sort((a, b) => string.Compare(a.Label, b.Label, StringComparison.CurrentCultureIgnoreCase));
+				baseCandidates = ThingDefSearchCache.GetCandidatesWithCategories(
+					sourceDefs,
+					includeCategories: onCategoryChosen != null,
+					anyLabel: "TD.AnyOption".Translate());
 			}
 
 			// Decide search source (incremental optimization)

@@ -1220,16 +1220,22 @@ namespace TD_Find_Lib
 		protected override void DoChangeDropdown(bool forceAllOptions = false)
 		{
 			Find.WindowStack.Add(new Dialog_ChooseThingDef(
-				currentSel: sel,
+				currentSel: useCat ? null : sel,
 				onChosen: chosenDef =>
 				{
 					sel = chosenDef;
-					PostChosen();
+					RootHolder?.NotifyUpdated();
 				},
 				allOptionsGetter: () => AllOptions(),
 				availableOptionsGetter: LimitToAvailableOptions ? () => AvailableOptions() : null,
 				forceAll: forceAllOptions,
-				title: Label
+				title: Label,
+				currentCategorySel: useCat ? SelCat : null,
+				onCategoryChosen: chosenCat =>
+				{
+					SelCat = chosenCat;
+					RootHolder?.NotifyUpdated();
+				}
 			));
 		}
 	}

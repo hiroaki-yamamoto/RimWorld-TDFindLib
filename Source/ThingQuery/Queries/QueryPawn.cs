@@ -1224,7 +1224,7 @@ namespace TD_Find_Lib
 				onChosen: chosenDef =>
 				{
 					sel = chosenDef;
-					PostChosen();
+					RootHolder?.NotifyUpdated();
 				},
 				allOptionsGetter: () => AllOptions(),
 				availableOptionsGetter: LimitToAvailableOptions ? () => AvailableOptions() : null,
@@ -1265,7 +1265,7 @@ namespace TD_Find_Lib
 				onChosen: chosenDef =>
 				{
 					sel = chosenDef;
-					PostChosen();
+					RootHolder?.NotifyUpdated();
 				},
 				allOptionsGetter: () => AllOptions(),
 				availableOptionsGetter: LimitToAvailableOptions ? () => AvailableOptions() : null,
@@ -1322,7 +1322,7 @@ namespace TD_Find_Lib
 				onChosen: chosenDef =>
 				{
 					sel = chosenDef;
-					PostChosen();
+					RootHolder?.NotifyUpdated();
 				},
 				allOptionsGetter: () => AllOptions(),
 				availableOptionsGetter: LimitToAvailableOptions ? () => AvailableOptions() : null,
@@ -1368,7 +1368,7 @@ namespace TD_Find_Lib
 				onChosen: chosenDef =>
 				{
 					sel = chosenDef;
-					PostChosen();
+					RootHolder?.NotifyUpdated();
 				},
 				allOptionsGetter: () => AllOptions(),
 				availableOptionsGetter: LimitToAvailableOptions ? () => AvailableOptions() : null,
