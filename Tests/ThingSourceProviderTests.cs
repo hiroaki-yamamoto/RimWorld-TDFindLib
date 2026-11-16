@@ -1,5 +1,8 @@
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TD_Find_Lib;
+using Verse;
 
 namespace TD_Find_Lib.Tests
 {
@@ -152,6 +155,80 @@ namespace TD_Find_Lib.Tests
 			Assert.IsFalse(provider.IsApplicable(SearchListType.Everyone));
 			Assert.IsFalse(provider.IsApplicable(SearchListType.Items));
 			Assert.IsFalse(provider.IsApplicable(SearchListType.Selectable));
+		}
+
+		/// <summary>
+		/// Verifies that all standard <see cref="IThingSourceProvider"/> implementations safely ignore a null <see cref="Map"/>.
+		/// </summary>
+		[TestMethod]
+		public void Providers_NullMap_DoNotThrow()
+		{
+			AssertProvidersSafeForMap(null);
+		}
+
+		/// <summary>
+		/// Verifies that all standard <see cref="IThingSourceProvider"/> implementations safely ignore an uninitialized or disposed <see cref="Map"/> with null listers.
+		/// </summary>
+		[TestMethod]
+		public void Providers_UninitializedMapWithNullListers_DoNotThrow()
+		{
+			Map uninitializedMap = (Map)RuntimeHelpers.GetUninitializedObject(typeof(Map));
+			AssertProvidersSafeForMap(uninitializedMap);
+		}
+
+		/// <summary>
+		/// Verifies that <see cref="ThingSourceGatherUtility.AppendFiltered"/> safely returns when map or fogGrid is null in non-god mode.
+		/// </summary>
+		[TestMethod]
+		public void ThingSourceGatherUtility_AppendFiltered_NullMapOrFogGrid_DoesNotThrow()
+		{
+			List<Thing> source = new() { new Thing { thingIDNumber = 1 } };
+			List<Thing> target = new();
+			Map uninitializedMap = (Map)RuntimeHelpers.GetUninitializedObject(typeof(Map));
+
+			ThingSourceGatherUtility.AppendFiltered(source, target, null, isGodMode: false);
+			Assert.AreEqual(0, target.Count);
+
+			ThingSourceGatherUtility.AppendFiltered(source, target, uninitializedMap, isGodMode: false);
+			Assert.AreEqual(0, target.Count);
+
+			IEnumerable<Thing> enumerableSource = source;
+			ThingSourceGatherUtility.AppendFiltered(enumerableSource, target, null, isGodMode: false);
+			ThingSourceGatherUtility.AppendFiltered(enumerableSource, target, uninitializedMap, isGodMode: false);
+			Assert.AreEqual(0, target.Count);
+		}
+
+		private static void AssertProvidersSafeForMap(Map map)
+		{
+			List<Thing> outList = new();
+			SearchListType[] listTypes =
+			{
+				SearchListType.All,
+				SearchListType.Selectable,
+				SearchListType.Everyone,
+				SearchListType.Buildings,
+				SearchListType.Plants,
+				SearchListType.Items,
+				SearchListType.Junk,
+				SearchListType.Items | SearchListType.Junk,
+				SearchListType.Natural,
+				SearchListType.Inventory,
+				SearchListType.Haulables | SearchListType.Mergables | SearchListType.FilthInHomeArea
+			};
+
+			foreach (IThingSourceProvider provider in ThingSourceDispatcher.Instance.Providers)
+			{
+				foreach (SearchListType listType in listTypes)
+				{
+					if (provider.IsApplicable(listType))
+					{
+						provider.GatherThings(map, listType, outList, isGodMode: false);
+						provider.GatherThings(map, listType, outList, isGodMode: true);
+					}
+				}
+			}
+
+			Assert.AreEqual(0, outList.Count, "Invalid or uninitialized maps should yield no candidates.");
 		}
 	}
 }

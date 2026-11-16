@@ -19,6 +19,9 @@ namespace TD_Find_Lib
 		/// <inheritdoc />
 		public void GatherThings(Map map, SearchListType listType, List<Thing> outList, bool isGodMode)
 		{
+			if (!ThingSourceGatherUtility.HasValidListerThings(map) || outList == null)
+				return;
+
 			if (listType.HasFlag(SearchListType.All))
 			{
 				ThingSourceGatherUtility.AppendFiltered(

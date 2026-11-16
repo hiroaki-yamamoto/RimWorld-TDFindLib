@@ -20,6 +20,11 @@ namespace TD_Find_Lib
 		/// <inheritdoc />
 		public void GatherThings(Map map, SearchListType listType, List<Thing> outList, bool isGodMode)
 		{
+			if (!ThingSourceGatherUtility.HasValidListerThings(map) || outList == null)
+				return;
+			if (!isGodMode && map.fogGrid == null)
+				return;
+
 			List<Thing> holders = map.listerThings.ThingsInGroup(ThingRequestGroup.ThingHolder);
 			if (holders == null || holders.Count == 0) return;
 

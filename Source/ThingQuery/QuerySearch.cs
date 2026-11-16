@@ -264,7 +264,8 @@ namespace TD_Find_Lib
 		{
 			parameters.mapType = SearchMapType.ChosenMaps;
 			parameters.searchMaps.Clear();
-			parameters.searchMaps.Add(newMap);
+			if (newMap != null)
+				parameters.searchMaps.Add(newMap);
 
 			NotifyMapChange();
 			if (remake) Changed();
@@ -275,7 +276,14 @@ namespace TD_Find_Lib
 		{
 			parameters.mapType = SearchMapType.ChosenMaps;
 			parameters.searchMaps.Clear();
-			parameters.searchMaps.AddRange(newMaps);
+			if (newMaps != null)
+			{
+				foreach (Map map in newMaps)
+				{
+					if (map != null)
+						parameters.searchMaps.Add(map);
+				}
+			}
 
 			NotifyMapChange();
 			if (remake) Changed();
@@ -285,7 +293,8 @@ namespace TD_Find_Lib
 		public void AddSearchMap(Map newMap, bool remake = true)
 		{
 			parameters.mapType = SearchMapType.ChosenMaps;
-			parameters.searchMaps.Add(newMap);
+			if (newMap != null && !parameters.searchMaps.Contains(newMap))
+				parameters.searchMaps.Add(newMap);
 
 			NotifyMapChange();
 			if (remake) Changed();
@@ -413,10 +422,10 @@ namespace TD_Find_Lib
 
 			if (AllMaps())
 				sb.Append("TD.AllMaps".Translate());
-			else if (result.resultMaps.Any(x => x != null))
-				sb.Append(string.Join(", ", result.resultMaps.Where(x => x != null).Select(m => m.Parent.LabelCap)));
-			else if (parameters.searchMaps.Any(x => x != null))
-				sb.Append(string.Join(", ", parameters.searchMaps.Where(x => x != null).Select(m => m.Parent.LabelCap)));
+			else if (result.resultMaps.Any(x => x?.info?.parent != null))
+				sb.Append(string.Join(", ", result.resultMaps.Where(x => x?.info?.parent != null).Select(m => m.Parent.LabelCap)));
+			else if (parameters.searchMaps.Any(x => x?.info?.parent != null))
+				sb.Append(string.Join(", ", parameters.searchMaps.Where(x => x?.info?.parent != null).Select(m => m.Parent.LabelCap)));
 			else return "";
 
 			sb.Append(")</i>");
@@ -432,7 +441,7 @@ namespace TD_Find_Lib
 				sb.Append("TD.AllMaps".Translate());
 			else if (CurMap())
 				sb.Append("TD.CurrentMap".Translate());
-			else if (parameters.searchMaps.Count == 1)
+			else if (parameters.searchMaps.Count == 1 && parameters.searchMaps[0]?.info?.parent != null)
 				sb.Append(parameters.searchMaps[0].Parent.LabelCap);
 			else
 				sb.Append("TD.ChosenMaps".Translate());
@@ -557,6 +566,57 @@ namespace TD_Find_Lib
 		};
 
 		/// <summary>
+		/// Determines whether a <see cref="Map"/> is valid and initialized for candidate gathering.
+		/// Protects against null <see cref="Find.CurrentMap"/> or deinitialized maps during map transitions (e.g., Odyssey gravship travel).
+		/// </summary>
+		private static bool IsValidSearchMap(Map map)
+		{
+			if (map == null || map.listerThings == null)
+				return false;
+
+			// In active gameplay, skip maps removed from Find.Maps (e.g., abandoned/deinited after gravship takeoff)
+			if (Current.Game != null && Find.Maps != null && !Find.Maps.Contains(map))
+				return false;
+
+			return true;
+		}
+
+		private void AddValidSearchMaps(List<Map> sourceMaps)
+		{
+			if (sourceMaps == null)
+				return;
+
+			int count = sourceMaps.Count;
+			for (int i = 0; i < count; i++)
+			{
+				Map map = sourceMaps[i];
+				if (IsValidSearchMap(map))
+					result.resultMaps.Add(map);
+			}
+		}
+
+		private void PopulateTargetMaps()
+		{
+			if (CurMap())
+			{
+				Map currentMap = Find.CurrentMap;
+				if (IsValidSearchMap(currentMap))
+					result.resultMaps.Add(currentMap);
+			}
+			else if (AllMaps())
+			{
+				AddValidSearchMaps(Find.Maps);
+			}
+			else
+			{
+				if (Current.Game != null && Find.Maps != null)
+					parameters.searchMaps.RemoveAll(m => m == null || !Find.Maps.Contains(m));
+
+				AddValidSearchMaps(parameters.searchMaps);
+			}
+		}
+
+		/// <summary>
 		/// Re-executes the search across configured maps, updating <see cref="result"/>.
 		/// Eliminates LINQ delegate allocations in sort and sum operations to minimize GC pressure and preserve game TPS.
 		/// </summary>
@@ -565,7 +625,7 @@ namespace TD_Find_Lib
 			if (!active)
 				return;
 
-			if (oncePerTick)
+			if (oncePerTick && Current.Game?.tickManager != null)
 			{
 				int curTick = Current.Game.tickManager.TicksGame;
 				if (changedSinceRemake || lastRemakeTick < curTick)
@@ -581,12 +641,10 @@ namespace TD_Find_Lib
 			result.allThings.Clear();
 			result.mapThings.Clear();
 
-			if (CurMap())
-				result.resultMaps.Add(Find.CurrentMap);
-			else if (AllMaps())
-				result.resultMaps.AddRange(Find.Maps);
-			else
-				result.resultMaps.AddRange(parameters.searchMaps);
+			if (BoundMap != null && !IsValidSearchMap(BoundMap))
+				UnbindMap();
+
+			PopulateTargetMaps();
 
 			try
 			{
@@ -631,6 +689,9 @@ namespace TD_Find_Lib
 		private List<Thing> Get(Map searchMap, SearchListType searchListType)
 		{
 			newListedThings.Clear();
+
+			if (!IsValidSearchMap(searchMap))
+				return newListedThings;
 
 			ThingSourceDispatcher.Instance.GatherCandidates(searchMap, searchListType, newListedThings, DebugSettings.godMode);
 

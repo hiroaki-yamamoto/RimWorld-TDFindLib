@@ -21,7 +21,10 @@ namespace TD_Find_Lib
 		/// <inheritdoc />
 		public void GatherThings(Map map, SearchListType listType, List<Thing> outList, bool isGodMode)
 		{
-			if (listType.HasFlag(SearchListType.Haulables))
+			if (map == null || outList == null)
+				return;
+
+			if (listType.HasFlag(SearchListType.Haulables) && map.listerHaulables != null)
 			{
 				ThingSourceGatherUtility.AppendFiltered(
 					map.listerHaulables.ThingsPotentiallyNeedingHauling(),
@@ -30,7 +33,7 @@ namespace TD_Find_Lib
 					isGodMode);
 			}
 
-			if (listType.HasFlag(SearchListType.Mergables))
+			if (listType.HasFlag(SearchListType.Mergables) && map.listerMergeables != null)
 			{
 				ThingSourceGatherUtility.AppendFiltered(
 					map.listerMergeables.ThingsPotentiallyNeedingMerging(),
@@ -39,7 +42,7 @@ namespace TD_Find_Lib
 					isGodMode);
 			}
 
-			if (listType.HasFlag(SearchListType.FilthInHomeArea))
+			if (listType.HasFlag(SearchListType.FilthInHomeArea) && map.listerFilthInHomeArea != null)
 			{
 				ThingSourceGatherUtility.AppendFiltered(
 					map.listerFilthInHomeArea.FilthInHomeArea,

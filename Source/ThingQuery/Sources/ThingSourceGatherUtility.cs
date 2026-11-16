@@ -10,6 +10,13 @@ namespace TD_Find_Lib
 	public static class ThingSourceGatherUtility
 	{
 		/// <summary>
+		/// Determines whether the specified map is non-null and has an initialized <see cref="Map.listerThings"/>.
+		/// </summary>
+		/// <param name="map">The map to inspect.</param>
+		/// <returns><c>true</c> if candidate things can be safely queried from <paramref name="map"/>; otherwise, <c>false</c>.</returns>
+		public static bool HasValidListerThings(Map map) => map != null && map.listerThings != null;
+
+		/// <summary>
 		/// Appends items from a source list to a target list, applying visibility (fog check) and optional predicate filters in a single pass.
 		/// Eliminates multiple LINQ iterator allocations to conserve memory bandwidth and maintain high game TPS.
 		/// </summary>
@@ -24,7 +31,8 @@ namespace TD_Find_Lib
 		/// </remarks>
 		public static void AppendFiltered(List<Thing> source, List<Thing> target, Map map, bool isGodMode, Predicate<Thing> extraFilter = null)
 		{
-			if (source == null || source.Count == 0) return;
+			if (source == null || target == null || source.Count == 0) return;
+			if (!isGodMode && (map == null || map.fogGrid == null)) return;
 
 			int count = source.Count;
 			if (isGodMode)
@@ -68,13 +76,15 @@ namespace TD_Find_Lib
 		/// </remarks>
 		public static void AppendFiltered(IEnumerable<Thing> source, List<Thing> target, Map map, bool isGodMode, Predicate<Thing> extraFilter = null)
 		{
-			if (source == null) return;
+			if (source == null || target == null) return;
 
 			if (source is List<Thing> list)
 			{
 				AppendFiltered(list, target, map, isGodMode, extraFilter);
 				return;
 			}
+
+			if (!isGodMode && (map == null || map.fogGrid == null)) return;
 
 			foreach (Thing t in source)
 			{
