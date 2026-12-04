@@ -322,8 +322,8 @@ namespace TD_Find_Lib.Tests
 		[TestMethod]
 		public void CategoryCandidate_Constructor_NullOrEmptyKey_Throws()
 		{
-			Assert.ThrowsException<ArgumentException>(() => new ThingSearchCandidate(null, "Any"));
-			Assert.ThrowsException<ArgumentException>(() => new ThingSearchCandidate("", "Any"));
+			Assert.ThrowsExactly<ArgumentException>(() => new ThingSearchCandidate(null, "Any"));
+			Assert.ThrowsExactly<ArgumentException>(() => new ThingSearchCandidate("", "Any"));
 		}
 
 		[TestMethod]

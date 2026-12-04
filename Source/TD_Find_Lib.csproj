@@ -23,12 +23,12 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <PackageReference Include="Krafs.Publicizer" Version="2.1.0">
+        <PackageReference Include="Krafs.Publicizer" Version="2.3.2">
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
             <PrivateAssets>all</PrivateAssets>
         </PackageReference>
-        <PackageReference Include="Krafs.Rimworld.Ref" Version="$(Version).*-*" />
-        <PackageReference Include="Lib.Harmony" Version="2.*" ExcludeAssets="runtime" />
+        <PackageReference Include="Krafs.Rimworld.Ref" Version="1.7.5028" />
+        <PackageReference Include="Lib.Harmony" Version="2.4.3" ExcludeAssets="runtime" />
         <Publicize Include="Assembly-CSharp" />
     </ItemGroup>
 

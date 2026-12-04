@@ -80,11 +80,10 @@ namespace TD_Find_Lib.Tests
 		/// Verifies that calling Next when T is System.Enum throws <see cref="ArgumentException"/>.
 		/// </summary>
 		[TestMethod]
-		[ExpectedException(typeof(ArgumentException))]
 		public void Next_NonConcreteEnum_ThrowsArgumentException()
 		{
 			Enum genericEnum = FourVariants.Alpha;
-			genericEnum.Next();
+			Assert.ThrowsExactly<ArgumentException>(() => genericEnum.Next());
 		}
 	}
 }
