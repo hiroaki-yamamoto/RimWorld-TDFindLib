@@ -17,13 +17,19 @@
         </PackageReference>
         <PackageReference Include="Krafs.Rimworld.Ref" Version="1.7.5028" />
     </ItemGroup>
-    <ItemGroup>
-        <Reference Include="Assembly-CSharp">
-            <HintPath>..\Source\obj\Debug\PublicizedAssemblies\Assembly-CSharp.8B7360B9DA5CA4474E62083DE8B1ABAD\Assembly-CSharp.dll</HintPath>
-            <Private>true</Private>
-        </Reference>
-        <None Include="..\..\..\Assembly-CSharp.dll" Link="Assembly-CSharp.dll" CopyToOutputDirectory="PreserveNewest" />
-        <None Include="..\..\..\UnityStubs.dll" Link="UnityStubs.dll" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\..\UnityStubs.dll')" />
+    <PropertyGroup>
+        <RimWorldDir Condition="'$(RimWorldDir)' == '' and '$(RIMWORLD_DIR)' != ''">$(RIMWORLD_DIR)</RimWorldDir>
+        <RimWorldDir Condition="'$(RimWorldDir)' == ''">$([MSBuild]::GetDirectoryNameOfFileAbove('$(MSBuildProjectDirectory)', 'Assembly-CSharp.dll'))</RimWorldDir>
+        <_SteamPath Condition="'$(RimWorldDir)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">$([MSBuild]::GetRegistryValueFromView('HKEY_CURRENT_USER\Software\Valve\Steam', 'SteamPath', null, RegistryView.Default))</_SteamPath>
+        <RimWorldDir Condition="'$(RimWorldDir)' == '' and '$(_SteamPath)' != '' and Exists('$(_SteamPath)\steamapps\common\RimWorld\Assembly-CSharp.dll')">$(_SteamPath)\steamapps\common\RimWorld</RimWorldDir>
+        <RimWorldDir Condition="'$(RimWorldDir)' == '' and Exists('$(MSBuildProgramFiles32)\Steam\steamapps\common\RimWorld\Assembly-CSharp.dll')">$(MSBuildProgramFiles32)\Steam\steamapps\common\RimWorld</RimWorldDir>
+        <RimWorldDir Condition="'$(RimWorldDir)' == '' and Exists('$(HOME)/.local/share/Steam/steamapps/common/RimWorld/Assembly-CSharp.dll')">$(HOME)/.local/share/Steam/steamapps/common/RimWorld</RimWorldDir>
+        <RimWorldDir Condition="'$(RimWorldDir)' == '' and Exists('$(HOME)/Library/Application Support/Steam/steamapps/common/RimWorld/Assembly-CSharp.dll')">$(HOME)/Library/Application Support/Steam/steamapps/common/RimWorld</RimWorldDir>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(RimWorldDir)' != ''">
+        <AssemblyMetadata Include="RimWorldDir" Value="$(RimWorldDir)" />
+        <None Include="$(RimWorldDir)\Assembly-CSharp.dll" Link="Assembly-CSharp.dll" CopyToOutputDirectory="PreserveNewest" Condition="Exists('$(RimWorldDir)\Assembly-CSharp.dll')" />
+        <None Include="$(RimWorldDir)\UnityStubs.dll" Link="UnityStubs.dll" CopyToOutputDirectory="PreserveNewest" Condition="Exists('$(RimWorldDir)\UnityStubs.dll')" />
     </ItemGroup>
     <ItemGroup>
         <ProjectReference Include="..\Source\TD_Find_Lib.csproj" />

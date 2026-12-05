@@ -1,7 +1,9 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.Loader;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TD_Find_Lib;
 using Verse;
@@ -9,46 +11,108 @@ using Verse;
 namespace TD_Find_Lib.Tests
 {
 	/// <summary>
-	/// Assembly-level test initializer configuring runtime assembly resolution and headless
-	/// GUI factory overrides for RimWorld and mod dependencies.
+	/// Registers runtime assembly resolution prior to JIT compilation of RimWorld types.
+	/// </summary>
+	/// <remarks>
+	/// Kept separate from <see cref="TestAssemblyInitializer"/> so the CLR does not attempt to load
+	/// RimWorld assemblies before <see cref="Register"/> executes.
+	/// </remarks>
+	internal static class TestModuleInitializer
+	{
+		private static string s_rimworldAssemblyDir;
+		private static bool s_initialized;
+
+		/// <summary>
+		/// Runs automatically when the test assembly loads, registering dynamic RimWorld assembly resolution.
+		/// </summary>
+		[ModuleInitializer]
+		internal static void Register()
+		{
+			if (s_initialized)
+			{
+				return;
+			}
+
+			s_initialized = true;
+			s_rimworldAssemblyDir = RimWorldAssemblyLocator.FindRimWorldAssemblyDirectory(typeof(TestModuleInitializer).Assembly);
+
+			AssemblyLoadContext.Default.Resolving += OnAssemblyLoadContextResolving;
+			AppDomain.CurrentDomain.AssemblyResolve += OnAssemblyResolve;
+		}
+
+		internal static string RimWorldAssemblyDirectory => s_rimworldAssemblyDir;
+
+		private static Assembly OnAssemblyLoadContextResolving(AssemblyLoadContext context, AssemblyName assemblyName)
+		{
+			return ResolveFromRimWorldDirectory(assemblyName, context.LoadFromAssemblyPath);
+		}
+
+		private static Assembly OnAssemblyResolve(object sender, ResolveEventArgs args)
+		{
+			AssemblyName requested = new(args.Name);
+			string simpleName = requested.Name;
+			if (string.IsNullOrEmpty(simpleName))
+			{
+				return null;
+			}
+
+			// Return already-loaded assembly from the default ALC to preserve runtime type identity.
+			Assembly loaded = AssemblyLoadContext.Default.Assemblies
+				.FirstOrDefault(a => string.Equals(a.GetName().Name, simpleName, StringComparison.OrdinalIgnoreCase));
+			if (loaded != null)
+			{
+				return loaded;
+			}
+
+			return ResolveFromRimWorldDirectory(requested, AssemblyLoadContext.Default.LoadFromAssemblyPath);
+		}
+
+		private static Assembly ResolveFromRimWorldDirectory(AssemblyName assemblyName, Func<string, Assembly> loader)
+		{
+			string simpleName = assemblyName?.Name;
+			if (string.IsNullOrEmpty(simpleName))
+			{
+				return null;
+			}
+
+			// Skip satellite resource assemblies; .NET shared framework and app-local assemblies already resolve before Resolving fires.
+			if (simpleName.EndsWith(".resources", StringComparison.OrdinalIgnoreCase))
+			{
+				return null;
+			}
+
+			if (!string.IsNullOrEmpty(s_rimworldAssemblyDir) && Directory.Exists(s_rimworldAssemblyDir))
+			{
+				string candidate = Path.Combine(s_rimworldAssemblyDir, simpleName + ".dll");
+				if (File.Exists(candidate))
+				{
+					return loader(candidate);
+				}
+			}
+
+			return null;
+		}
+	}
+
+	/// <summary>
+	/// Assembly-level test initializer configuring headless GUI factory overrides for RimWorld and mod dependencies.
 	/// </summary>
 	[TestClass]
 	public static class TestAssemblyInitializer
 	{
-		private static string s_rimworldDir;
-		private static string s_publicizedDir;
-
 		/// <summary>
-		/// Initializes assembly resolution hooks and headless UI factory overrides prior to running any unit tests.
+		/// Initializes headless UI factory overrides prior to running any unit tests.
 		/// </summary>
 		/// <param name="context">The MSTest test context.</param>
 		[AssemblyInitialize]
 		public static void Initialize(TestContext context)
 		{
-			string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-			s_rimworldDir = Path.GetFullPath(Path.Combine(baseDir, @"..\..\..\..\..\.."));
-			string sourceObjDir = Path.GetFullPath(Path.Combine(baseDir, @"..\..\..\..\Source\obj"));
-			if (Directory.Exists(sourceObjDir))
+			if (string.IsNullOrEmpty(TestModuleInitializer.RimWorldAssemblyDirectory))
 			{
-				try
-				{
-					string[] candidates = Directory.GetFiles(sourceObjDir, "Assembly-CSharp.dll", SearchOption.AllDirectories);
-					if (candidates.Length > 0)
-					{
-						s_publicizedDir = Path.GetDirectoryName(candidates[0]);
-					}
-				}
-				catch
-				{
-					// Fallback to static path if search fails
-				}
+				throw new InvalidOperationException(
+					$"Could not locate RimWorld's runtime assembly directory (Assembly-CSharp.dll). " +
+					$"Set the '{RimWorldAssemblyLocator.RimWorldDirEnvVar}' environment variable or build with '-p:RimWorldDir=<path>'.");
 			}
-			if (string.IsNullOrEmpty(s_publicizedDir))
-			{
-				s_publicizedDir = Path.GetFullPath(Path.Combine(baseDir, @"..\..\..\..\Source\obj\Debug\PublicizedAssemblies\Assembly-CSharp.8B7360B9DA5CA4474E62083DE8B1ABAD"));
-			}
-
-			AppDomain.CurrentDomain.AssemblyResolve += OnAssemblyResolve;
 
 			// Configure headless OptionFactory using RuntimeHelpers.GetUninitializedObject (modern .NET API)
 			var labelField = typeof(FloatMenuOption).GetField("labelInt", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
@@ -59,40 +123,6 @@ namespace TD_Find_Lib.Tests
 				labelField?.SetValue(opt, label);
 				return opt;
 			};
-		}
-
-		private static Assembly OnAssemblyResolve(object sender, ResolveEventArgs args)
-		{
-			string simpleName = new AssemblyName(args.Name).Name;
-
-			// Ignore standard .NET runtime assemblies so they are loaded from the active framework
-			if (simpleName.StartsWith("System.", StringComparison.Ordinal) ||
-				simpleName.StartsWith("Microsoft.", StringComparison.Ordinal))
-			{
-				return null;
-			}
-
-			// Check publicized assemblies first for Assembly-CSharp
-			if (simpleName == "Assembly-CSharp" && Directory.Exists(s_publicizedDir))
-			{
-				string publicizedPath = Path.Combine(s_publicizedDir, "Assembly-CSharp.dll");
-				if (File.Exists(publicizedPath))
-				{
-					return Assembly.LoadFrom(publicizedPath);
-				}
-			}
-
-			// Check RimWorld root directory for engine assemblies (Brutal.*, Waylith.*, UnityStubs, etc.)
-			if (!string.IsNullOrEmpty(s_rimworldDir) && Directory.Exists(s_rimworldDir))
-			{
-				string candidate = Path.Combine(s_rimworldDir, simpleName + ".dll");
-				if (File.Exists(candidate))
-				{
-					return Assembly.LoadFrom(candidate);
-				}
-			}
-
-			return null;
 		}
 	}
 }

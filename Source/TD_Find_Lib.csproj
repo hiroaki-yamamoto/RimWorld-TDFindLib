@@ -31,9 +31,4 @@
         <PackageReference Include="Lib.Harmony" Version="2.4.3" ExcludeAssets="runtime" />
         <Publicize Include="Assembly-CSharp" />
     </ItemGroup>
-
-    <PropertyGroup>
-        <StartAction>Program</StartAction>
-        <StartProgram>$(SolutionDir)..\..\RimWorldWin64.exe</StartProgram>
-    </PropertyGroup>
 </Project>
