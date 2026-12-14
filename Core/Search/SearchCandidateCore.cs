@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 
 namespace TD_Find_Lib
@@ -132,7 +133,7 @@ namespace TD_Find_Lib
 	}
 
 	/// <summary>
-	/// Thread-safe cache managing item and category <see cref="SearchCandidateEntry"/> instances keyed by <typeparamref name="TKey"/>.
+	/// Lock-free read, thread-safe cache managing item and category <see cref="SearchCandidateEntry"/> instances keyed by <typeparamref name="TKey"/>.
 	/// </summary>
 	/// <typeparam name="TKey">The item definition key type.</typeparam>
 	/// <typeparam name="TCandidate">The concrete candidate entry type.</typeparam>
@@ -140,9 +141,8 @@ namespace TD_Find_Lib
 		where TKey : class
 		where TCandidate : SearchCandidateEntry
 	{
-		private readonly Dictionary<TKey, TCandidate> _itemCache = new();
-		private readonly Dictionary<(string categoryKey, string displayLabel), TCandidate> _categoryCache = new();
-		private readonly object _lock = new();
+		private readonly ConcurrentDictionary<TKey, TCandidate> _itemCache = new();
+		private readonly ConcurrentDictionary<(string categoryKey, string displayLabel), TCandidate> _categoryCache = new();
 		private readonly Func<TKey, TCandidate> _itemFactory;
 		private readonly Func<string, string, TCandidate> _categoryFactory;
 
@@ -163,15 +163,7 @@ namespace TD_Find_Lib
 			if (key == null)
 				return null;
 
-			lock (_lock)
-			{
-				if (!_itemCache.TryGetValue(key, out TCandidate candidate))
-				{
-					candidate = _itemFactory(key);
-					_itemCache[key] = candidate;
-				}
-				return candidate;
-			}
+			return _itemCache.GetOrAdd(key, _itemFactory);
 		}
 
 		/// <summary>Gets or creates a cached category "(Any)" candidate.</summary>
@@ -183,15 +175,10 @@ namespace TD_Find_Lib
 			string normalizedLabel = string.IsNullOrEmpty(displayLabel) ? categoryKey : displayLabel;
 			var cacheKey = (categoryKey, normalizedLabel);
 
-			lock (_lock)
-			{
-				if (!_categoryCache.TryGetValue(cacheKey, out TCandidate candidate))
-				{
-					candidate = _categoryFactory(categoryKey, normalizedLabel);
-					_categoryCache[cacheKey] = candidate;
-				}
-				return candidate;
-			}
+			return _categoryCache.GetOrAdd(
+				cacheKey,
+				static (k, factory) => factory(k.categoryKey, k.displayLabel),
+				_categoryFactory);
 		}
 
 		/// <summary>Converts <paramref name="keys"/> into candidates, filtering with <paramref name="isValid"/>.</summary>
@@ -263,11 +250,8 @@ namespace TD_Find_Lib
 		/// <summary>Clears both item and category caches.</summary>
 		public void ClearCache()
 		{
-			lock (_lock)
-			{
-				_itemCache.Clear();
-				_categoryCache.Clear();
-			}
+			_itemCache.Clear();
+			_categoryCache.Clear();
 		}
 
 		private static int CompareByLabel(TCandidate a, TCandidate b) =>
@@ -276,10 +260,33 @@ namespace TD_Find_Lib
 
 	/// <summary>
 	/// Single-pass O(N) 3-bucket priority filter over <see cref="SearchCandidateEntry"/> lists.
+	/// Uses thread-local pooled buckets for thread-safe, re-entrant, low-allocation filtering.
 	/// </summary>
 	public static class SearchCandidateFilterCore
 	{
-		private static readonly char[] SpaceSeparator = { ' ' };
+		private static class BucketPool<TCandidate>
+		{
+			private const int MaxPooled = 6;
+
+			[ThreadStatic]
+			private static Stack<List<TCandidate>> s_pool;
+
+			public static List<TCandidate> Rent()
+			{
+				Stack<List<TCandidate>> pool = s_pool;
+				if (pool != null && pool.Count > 0)
+					return pool.Pop();
+				return new List<TCandidate>();
+			}
+
+			public static void Return(List<TCandidate> list)
+			{
+				list.Clear();
+				s_pool ??= new Stack<List<TCandidate>>();
+				if (s_pool.Count < MaxPooled)
+					s_pool.Push(list);
+			}
+		}
 
 		/// <summary>
 		/// Filters <paramref name="source"/> by whitespace-separated terms in <paramref name="filterText"/>
@@ -305,7 +312,7 @@ namespace TD_Find_Lib
 				return;
 			}
 
-			string[] terms = trimmed.ToLowerInvariant().Split(SpaceSeparator, StringSplitOptions.RemoveEmptyEntries);
+			string[] terms = trimmed.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
 			if (terms.Length == 0)
 			{
 				AddAll(source, output);
@@ -313,28 +320,37 @@ namespace TD_Find_Lib
 			}
 
 			string primaryTerm = terms[0];
-			List<TCandidate> bucketExact = new();
-			List<TCandidate> bucketPrefix = new();
-			List<TCandidate> bucketContains = new();
+			List<TCandidate> bucketExact = BucketPool<TCandidate>.Rent();
+			List<TCandidate> bucketPrefix = BucketPool<TCandidate>.Rent();
+			List<TCandidate> bucketContains = BucketPool<TCandidate>.Rent();
 
-			for (int i = 0; i < source.Count; i++)
+			try
 			{
-				TCandidate candidate = source[i];
-				if (!candidate.Matches(terms))
-					continue;
+				for (int i = 0; i < source.Count; i++)
+				{
+					TCandidate candidate = source[i];
+					if (!candidate.Matches(terms))
+						continue;
 
-				int priority = candidate.GetMatchPriority(primaryTerm);
-				if (priority == 0)
-					bucketExact.Add(candidate);
-				else if (priority == 1 || priority == 2)
-					bucketPrefix.Add(candidate);
-				else
-					bucketContains.Add(candidate);
+					int priority = candidate.GetMatchPriority(primaryTerm);
+					if (priority == 0)
+						bucketExact.Add(candidate);
+					else if (priority == 1 || priority == 2)
+						bucketPrefix.Add(candidate);
+					else
+						bucketContains.Add(candidate);
+				}
+
+				output.AddRange(bucketExact);
+				output.AddRange(bucketPrefix);
+				output.AddRange(bucketContains);
 			}
-
-			output.AddRange(bucketExact);
-			output.AddRange(bucketPrefix);
-			output.AddRange(bucketContains);
+			finally
+			{
+				BucketPool<TCandidate>.Return(bucketExact);
+				BucketPool<TCandidate>.Return(bucketPrefix);
+				BucketPool<TCandidate>.Return(bucketContains);
+			}
 		}
 
 		private static void AddAll<TCandidate>(IReadOnlyList<TCandidate> source, List<TCandidate> output)

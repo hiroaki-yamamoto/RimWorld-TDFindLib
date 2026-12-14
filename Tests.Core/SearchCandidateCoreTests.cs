@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using TD_Find_Lib;
 
 namespace TD_Find_Lib.Core.Tests
 {
@@ -144,6 +144,27 @@ namespace TD_Find_Lib.Core.Tests
 		{
 			Assert.ThrowsExactly<ArgumentException>(() => new MockCandidate(null, "Any"));
 			Assert.ThrowsExactly<ArgumentException>(() => new MockCandidate("", "Any"));
+		}
+
+		[TestMethod]
+		public void CacheAndFilter_AreThreadSafeUnderConcurrentAccess()
+		{
+			var cache = CreateCache();
+			List<MockDef> defs = new();
+			for (int i = 0; i < 50; i++)
+				defs.Add(new MockDef { DefName = $"Item_{i}", Label = $"Steel Sword {i}", Category = "Weapons" });
+
+			List<MockCandidate> source = cache.GetCandidatesWithCategories(defs, includeCategories: true);
+
+			Parallel.For(0, 32, i =>
+			{
+				var cached = cache.GetOrCreate(defs[i % defs.Count]);
+				Assert.IsNotNull(cached);
+
+				List<MockCandidate> output = new();
+				SearchCandidateFilterCore.Filter(source, "steel", output);
+				Assert.AreEqual(50, output.Count);
+			});
 		}
 	}
 }

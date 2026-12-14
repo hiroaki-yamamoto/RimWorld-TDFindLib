@@ -222,10 +222,32 @@ public class ThingQueryMeme : ThingQueryDropDown<MemeDef>
 [IgnoreMissing]
 public class ThingQueryPrecept : ThingQueryCategorizedDropdown<PreceptDef, IssueDef>
 {
-    public static readonly HashSet<PreceptDef> singlePreceptIssues =
-        DefDatabase<PreceptDef>.AllDefs
-            .Where(p => !DefDatabase<PreceptDef>.AllDefs.Any(other => p != other && other.issue == p.issue))
-            .ToHashSet();
+    public static readonly HashSet<PreceptDef> singlePreceptIssues = BuildSinglePreceptIssues();
+
+    private static HashSet<PreceptDef> BuildSinglePreceptIssues()
+    {
+        List<PreceptDef> allPrecepts = DefDatabase<PreceptDef>.AllDefsListForReading;
+        Dictionary<IssueDef, int> issueCounts = new();
+        for (int i = 0; i < allPrecepts.Count; i++)
+        {
+            IssueDef issue = allPrecepts[i].issue;
+            if (issue == null)
+                continue;
+
+            issueCounts.TryGetValue(issue, out int count);
+            issueCounts[issue] = count + 1;
+        }
+
+        HashSet<PreceptDef> singles = new();
+        for (int i = 0; i < allPrecepts.Count; i++)
+        {
+            PreceptDef precept = allPrecepts[i];
+            if (precept.issue == null || (issueCounts.TryGetValue(precept.issue, out int count) && count == 1))
+                singles.Add(precept);
+        }
+
+        return singles;
+    }
 
     public ThingQueryPrecept()
     {
@@ -720,6 +742,7 @@ public class ThingQueryGauranlen : ThingQueryDropDown<GauranlenFilterType>
         return false;
     }
 
+    protected override bool HasCustom => true;
     public override bool DrawCustom(Rect fullRect)
     {
         switch (sel)

@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using TD_Find_Lib;
 
 namespace TD_Find_Lib.Core.Tests
 {
@@ -203,6 +203,42 @@ namespace TD_Find_Lib.Core.Tests
 			Assert.AreEqual("ValidSingle", options[0].Label);
 			options[0].Action();
 			Assert.AreEqual("ImportedSearch", selected);
+		}
+
+		[TestMethod]
+		public void SearchTransferSourceMatcher_LargeCommaSeparatedTags_UsesHashSetPathAccurately()
+		{
+			string left = "T0, T1, T2, T3, T4, T5, T6, T7, T8, MatchTag";
+			string rightHit = "X0, X1, X2, X3, X4, X5, X6, X7, X8, MatchTag";
+			string rightMiss = "X0, X1, X2, X3, X4, X5, X6, X7, X8, X9";
+
+			Assert.IsTrue(SearchTransferSourceMatcher.IsMatch(left, rightHit));
+			Assert.IsFalse(SearchTransferSourceMatcher.IsMatch(left, rightMiss));
+		}
+
+		[TestMethod]
+		public void TransferRegistryCore_SnapshotsAreThreadSafeUnderConcurrentMutations()
+		{
+			TransferRegistryCore<IMockReceiver, IMockGroupReceiver, IMockLibraryReceiver, IMockProvider> registry = new();
+			MockEndpoint baseline = new() { Source = "Base" };
+			registry.Register(baseline);
+
+			Parallel.For(0, 64, i =>
+			{
+				if (i % 2 == 0)
+				{
+					MockEndpoint transient = new() { Source = $"T{i}" };
+					registry.Register(transient);
+					registry.Deregister(transient);
+				}
+				else
+				{
+					var providers = registry.GetProvidersSnapshot();
+					var receivers = registry.GetReceiversSnapshot();
+					Assert.IsTrue(providers.Count >= 1);
+					Assert.IsTrue(receivers.Count >= 1);
+				}
+			});
 		}
 	}
 }

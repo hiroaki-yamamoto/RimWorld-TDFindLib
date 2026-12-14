@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using TD_Find_Lib;
 using Verse;
 
 namespace TD_Find_Lib.Tests
@@ -87,7 +86,7 @@ namespace TD_Find_Lib.Tests
 		}
 
 		/// <summary>
-		/// Verifies that <see cref="ThingSourceDispatcher.GatherCandidates"/> dispatches only
+		/// Verifies that <see cref="SourceDispatcherCore{TProvider, TMap, TItem}.GatherCandidates"/> dispatches only
 		/// to providers that are applicable for the requested list type.
 		/// </summary>
 		[TestMethod]

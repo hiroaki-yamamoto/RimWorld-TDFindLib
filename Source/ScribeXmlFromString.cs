@@ -1,8 +1,6 @@
 using System;
 using System.Xml;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text;
 using System.IO;
 using Verse;
 
@@ -10,17 +8,24 @@ namespace TD_Find_Lib
 {
 	public static class ScribeXmlFromString
 	{
+		private static readonly object s_scribeLock = new();
+
 		// Save!
-		const string ListPrefix = "List_";
 		public static string SaveAsString(IExposable obj)
 		{
-			string tag = obj.GetType().ToString();
-			return $"<{tag}>\n{Scribe.saver.DebugOutputFor(obj)}\n</{tag}>";
+			lock (s_scribeLock)
+			{
+				string tag = obj.GetType().ToString();
+				return $"<{tag}>\n{Scribe.saver.DebugOutputFor(obj)}\n</{tag}>";
+			}
 		}
 		public static string SaveListAsString<T>(List<T> obj) where T : IExposable
 		{
-			string tag = ListPrefix+typeof(T).ToString();
-			return $"<{tag}>\n{Scribe.saver.DebugOutputForList(obj)}\n</{tag}>";
+			lock (s_scribeLock)
+			{
+				string tag = XmlStringValidator.ListPrefix + typeof(T).ToString();
+				return $"<{tag}>\n{Scribe.saver.DebugOutputForList(obj)}\n</{tag}>";
+			}
 		}
 
 
@@ -33,54 +38,60 @@ namespace TD_Find_Lib
 		// (modeled after ReadModSettings)
 		public static T LoadFromString<T>(string xmlText, params object[] ctorArgs) where T : IExposable
 		{
-			T target = default;
-			try
+			lock (s_scribeLock)
 			{
-				// the first <tag> is just passed over . . . so no need to pass in string tag to LoadFromString.
-				InitLoadingFromString(xmlText);
+				T target = default;
 				try
 				{
-					// name "saveable" from ScribeSaver.DebugOutputFor
-					// They didn't bother to write a ScribeLoader.DebugInputFrom!
-					Scribe_Deep.Look(ref target, "saveable", ctorArgs);
+					// the first <tag> is just passed over . . . so no need to pass in string tag to LoadFromString.
+					InitLoadingFromString(xmlText);
+					try
+					{
+						// name "saveable" from ScribeSaver.DebugOutputFor
+						// They didn't bother to write a ScribeLoader.DebugInputFrom!
+						Scribe_Deep.Look(ref target, "saveable", ctorArgs);
+					}
+					finally
+					{
+						Scribe.loader.FinalizeLoading();
+					}
 				}
-				finally
+				catch (Exception ex)
 				{
-					Scribe.loader.FinalizeLoading();
+					Verse.Log.Warning($"Caught exception while loading XML string {xmlText}. The exception was: {ex.ToString()}");
+					target = default;
 				}
+				return target;
 			}
-			catch (Exception ex)
-			{
-				Verse.Log.Warning($"Caught exception while loading XML string {xmlText}. The exception was: {ex.ToString()}");
-				target = default;
-			}
-			return target;
 		}
 
 		public static List<T> LoadListFromString<T>(string xmlText, params object[] ctorArgs) where T : IExposable
 		{
-			List<T> target = default;
-			try
+			lock (s_scribeLock)
 			{
-				// the first <tag> is just passed over . . . so no need to pass in string tag to LoadFromString.
-				InitLoadingFromString(xmlText);
+				List<T> target = default;
 				try
 				{
-					// name "saveable" from ScribeSaver.DebugOutputFor
-					// They didn't bother to write a ScribeLoader.DebugInputFrom!
-					Scribe_Collections.Look(ref target, "saveable", default, ctorArgs);
+					// the first <tag> is just passed over . . . so no need to pass in string tag to LoadFromString.
+					InitLoadingFromString(xmlText);
+					try
+					{
+						// name "saveable" from ScribeSaver.DebugOutputFor
+						// They didn't bother to write a ScribeLoader.DebugInputFrom!
+						Scribe_Collections.Look(ref target, "saveable", default, ctorArgs);
+					}
+					finally
+					{
+						Scribe.loader.FinalizeLoading();
+					}
 				}
-				finally
+				catch (Exception ex)
 				{
-					Scribe.loader.FinalizeLoading();
+					Verse.Log.Warning($"Caught exception while loading XML string {xmlText}. The exception was: {ex.ToString()}");
+					target = default;
 				}
+				return target;
 			}
-			catch (Exception ex)
-			{
-				Verse.Log.Warning($"Caught exception while loading XML string {xmlText}. The exception was: {ex.ToString()}");
-				target = default;
-			}
-			return target;
 		}
 
 		//ScribeLoader.InitLoading but with xml string instead of reading a file

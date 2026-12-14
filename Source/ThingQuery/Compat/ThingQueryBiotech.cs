@@ -1,8 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using TD_Find_Lib;
 using UnityEngine;
 using Verse;
@@ -348,10 +346,12 @@ namespace TDFindLib_Biotech
 
 			public override bool AppliesDirectlyTo(Thing thing)
 			{
-				foreach (GeneDef geneDef in categoryGenes[sel])
+				if (sel == null || !categoryGenes.TryGetValue(sel, out List<GeneDef> genes))
+					return false;
+
+				for (int i = 0; i < genes.Count; i++)
 				{
-					ParentQuery._sel = geneDef;
-					if (ParentQuery.AppliesDirectly2(thing))
+					if (ParentQuery.AppliesDirectlyForGene(thing, genes[i]))
 						return true;
 				}
 
@@ -391,34 +391,40 @@ namespace TDFindLib_Biotech
 		public override string NameForExtra(int ex) => "TD.AnyGene".Translate();
 
 
-		private static List<GeneSetHolderBase> _geneHolders = new();
+		[ThreadStatic]
+		private static List<GeneSetHolderBase> s_geneHolders;
+
 		public static List<GeneSetHolderBase> GetGeneholdersFrom(Thing thing, GeneType geneType = default)
 		{
 			// If not in a pawn, genes will be in a GeneSetHolderBase
-			_geneHolders.Clear();
+			List<GeneSetHolderBase> geneHolders = s_geneHolders ??= new List<GeneSetHolderBase>();
+			geneHolders.Clear();
 
 			// A genepack or xenogerm (or embryo but that case is handled earlier in Applies)
 			if (thing is GeneSetHolderBase holder)
-				_geneHolders.Add(holder);
+				geneHolders.Add(holder);
 
 			// some GeneSetHolderBase might be contained in a genebank
 			if (geneType != GeneType.Endogene &&
 				thing.TryGetComp<CompGenepackContainer>() is CompGenepackContainer comp)
 			{
 				// gene bank, aka CompGenepackContainer
-				_geneHolders.AddRange(comp.ContainedGenepacks);
+				geneHolders.AddRange(comp.ContainedGenepacks);
 			}
 
 			// Some genebanks may be an attached facility to a gene assembler
 			if (geneType != GeneType.Endogene &&
 				thing is Building_GeneAssembler geneAss)
 			{
-				_geneHolders.AddRange(geneAss.GetGenepacks(true, true));
+				geneHolders.AddRange(geneAss.GetGenepacks(true, true));
 			}
 
-			return _geneHolders;
+			return geneHolders;
 		}
-		public override bool AppliesDirectly2(Thing thing)
+		public override bool AppliesDirectly2(Thing thing) =>
+			AppliesDirectlyForGene(thing, sel);
+
+		internal bool AppliesDirectlyForGene(Thing thing, GeneDef targetGene)
 		{
 			// Check pawns genes, easy:
 			if (thing is Pawn pawn)
@@ -434,9 +440,9 @@ namespace TDFindLib_Biotech
 
 				Predicate<Gene> pawnGeneFilter = haveType switch
 				{
-					GeneHavingType.Active => g => g.Active,
-					GeneHavingType.Inactive => g => !g.Active,
-					_ => g => true
+					GeneHavingType.Active => static g => g.Active,
+					GeneHavingType.Inactive => static g => !g.Active,
+					_ => static _ => true
 				};
 
 				// Find if Any gene matches
@@ -446,11 +452,11 @@ namespace TDFindLib_Biotech
 				// Find if no gene matches
 				// But, when searching active/inactive, don't report "Yes, you have no inactive genes"
 				// If you have genes at all.
-				if (sel == null)
+				if (targetGene == null)
 					return (haveType == GeneHavingType.Has || geneList.Any()) && !geneList.Any(pawnGeneFilter);
 
-				// find GeneDef sel
-				return geneList.Any(g => g.def == sel && pawnGeneFilter(g));
+				// find GeneDef targetGene
+				return geneList.Any(g => g.def == targetGene && pawnGeneFilter(g));
 			}
 
 
@@ -462,12 +468,11 @@ namespace TDFindLib_Biotech
 					return false; // Xenogenes are N/A for bebe
 
 
-				Predicate<GeneSetHolderBase, GeneDef> geneFilter = (holder, gene) =>
-				haveType switch
+				Func<GeneSetHolderBase, GeneDef, bool> geneFilter = haveType switch
 				{
-					GeneHavingType.Active => !holder.geneSet.IsOverridden(gene),
-					GeneHavingType.Inactive => holder.geneSet.IsOverridden(gene),
-					_ => true
+					GeneHavingType.Active => static (holder, gene) => !holder.geneSet.IsOverridden(gene),
+					GeneHavingType.Inactive => static (holder, gene) => holder.geneSet.IsOverridden(gene),
+					_ => static (_, _) => true
 				};
 
 				// Find if Any gene matches
@@ -475,11 +480,11 @@ namespace TDFindLib_Biotech
 					return emb.geneSet.genes.Any(geneDef => geneFilter(emb, geneDef));
 
 				// Find if any gene matches, and abort!
-				if (sel == null)
+				if (targetGene == null)
 					return !emb.geneSet.genes.Any(geneDef => geneFilter(emb, geneDef));
 
-				// Check for GeneDef sel
-				return emb.geneSet.genes.Contains(sel) && geneFilter(emb, sel);
+				// Check for GeneDef targetGene
+				return emb.geneSet.genes.Contains(targetGene) && geneFilter(emb, targetGene);
 			}
 
 
@@ -491,26 +496,25 @@ namespace TDFindLib_Biotech
 			var holders = GetGeneholdersFrom(thing, geneType);
 
 			// No geneholders means skip this thing, it might be a wall or something
-			if (holders.Any())
+			if (holders.Count > 0)
 			{
-				// Copied from above hnnng
-				Predicate<GeneSetHolderBase, GeneDef> geneFilter = (holder, gene) =>
-				haveType switch
+				Func<GeneSetHolderBase, GeneDef, bool> geneFilter = haveType switch
 				{
-					GeneHavingType.Active => !holder.geneSet.IsOverridden(gene),
-					GeneHavingType.Inactive => holder.geneSet.IsOverridden(gene),
-					_ => true
+					GeneHavingType.Active => static (holder, gene) => !holder.geneSet.IsOverridden(gene),
+					GeneHavingType.Inactive => static (holder, gene) => holder.geneSet.IsOverridden(gene),
+					_ => static (_, _) => true
 				};
 
-				foreach (var geneHolder in holders)
+				for (int i = 0; i < holders.Count; i++)
 				{
+					var geneHolder = holders[i];
 					if (extraOption == 1)
 					{
 						// Find if Any gene matches
 						if (geneHolder.geneSet.genes.Any(geneDef => geneFilter(geneHolder, geneDef)))
 							return true;
 					}
-					else if (sel == null)
+					else if (targetGene == null)
 					{
 						// Find if any gene matches, and abort!
 						if (geneHolder.geneSet.genes.Any(geneDef => geneFilter(geneHolder, geneDef)))
@@ -518,8 +522,8 @@ namespace TDFindLib_Biotech
 					}
 					else
 					{
-						// Check for GeneDef sel
-						if (geneHolder.geneSet.genes.Contains(sel) && geneFilter(geneHolder, sel))
+						// Check for GeneDef targetGene
+						if (geneHolder.geneSet.genes.Contains(targetGene) && geneFilter(geneHolder, targetGene))
 						{
 							return true;
 						}
@@ -531,10 +535,10 @@ namespace TDFindLib_Biotech
 					return false;
 
 				// true: we have "none"
-				if (sel == null)
+				if (targetGene == null)
 					return true;
 
-				// false: we don't have "sel"
+				// false: we don't have "targetGene"
 				return false;
 			}
 
@@ -553,6 +557,7 @@ namespace TDFindLib_Biotech
 		*/
 
 		protected override float RowGap => 0;
+		protected override bool HasCustom => true;
 		public override bool DrawCustom(Rect fullRect)
 		{
 			row.Label("TD.Is".Translate());

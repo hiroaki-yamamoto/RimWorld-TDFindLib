@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using TD_Find_Lib;
 
 namespace TD_Find_Lib.Core.Tests
 {
@@ -178,6 +178,56 @@ namespace TD_Find_Lib.Core.Tests
 			Assert.IsFalse(original.MustContains(b));
 			Assert.IsTrue(clone.MustContains(a));
 			Assert.IsTrue(clone.MustContains(b));
+		}
+
+		[TestMethod]
+		public void SetMaskFilterCore_LargeSet_UsesHashPathAccurately()
+		{
+			List<TestItem> items = new();
+			for (int i = 0; i < 40; i++)
+				items.Add(new TestItem($"Item{i}"));
+
+			SetMaskFilterCore<TestItem> filter = new();
+			filter.AddMust(items[0]);
+			filter.AddMust(items[15]);
+			filter.AddMust(items[39]);
+			TestItem forbidden = new("Forbidden");
+			filter.AddCant(forbidden);
+
+			Assert.IsTrue(filter.AppliesTo(items));
+
+			items.Add(forbidden);
+			Assert.IsFalse(filter.AppliesTo(items));
+
+			items.Remove(forbidden);
+			items.RemoveAt(15);
+			Assert.IsFalse(filter.AppliesTo(items));
+		}
+
+		[TestMethod]
+		public void MaskFilters_AreThreadSafeUnderConcurrentReadsAndWrites()
+		{
+			EnumMaskFilterCore<TestPermissions> enumFilter = new();
+			SetMaskFilterCore<TestItem> setFilter = new();
+			TestItem a = new("A");
+			TestItem b = new("B");
+			List<TestItem> candidate = new() { a, b };
+
+			Parallel.For(0, 64, i =>
+			{
+				if (i % 2 == 0)
+				{
+					enumFilter.AddMust(TestPermissions.Read);
+					enumFilter.RemoveMust(TestPermissions.Read);
+					setFilter.AddMust(a);
+					setFilter.RemoveMust(a);
+				}
+				else
+				{
+					_ = enumFilter.AppliesTo(TestPermissions.Read | TestPermissions.Write);
+					_ = setFilter.AppliesTo(candidate);
+				}
+			});
 		}
 	}
 }

@@ -1,5 +1,4 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -140,6 +139,7 @@ namespace TD_Find_Lib
 			 (int)rec.passion == passion);
 
 
+		protected override bool HasCustom => true;
 		public override bool DrawCustom(Rect fullRect)
 		{
 			if (row.ButtonText(GetPassionText(passion)))
@@ -196,6 +196,7 @@ namespace TD_Find_Lib
 
 		public override bool Ordered => true;
 
+		protected override bool HasCustom => true;
 		public override bool DrawCustom(Rect fullRect)
 		{
 			if (sel == null) return false;
@@ -483,6 +484,7 @@ namespace TD_Find_Lib
 			(!pawn.RaceProps.Animal || pawn.Faction != null || DebugSettings.godMode) &&
 				pawn.needs?.TryGetNeed(sel) is Need need && needRange.Includes(need.CurLevelPercentage);
 
+		protected override bool HasCustom => true;
 		public override bool DrawCustom(Rect fullRect)
 		{
 			return TDWidgets.FloatRangeUB(fullRect.RightHalfClamped(row.FinalX), id, ref needRange, valueStyle: ToStringStyle.PercentOne);
@@ -691,6 +693,7 @@ namespace TD_Find_Lib
 				_ => "CanTendNow".Translate()
 			};
 
+		protected override bool HasCustom => true;
 		public override bool DrawCustom(Rect fullRect)
 		{
 			if (sel == null || useCat) return false;
@@ -1108,6 +1111,7 @@ namespace TD_Find_Lib
 			return Includes(pawn, sel);
 		}
 
+		protected override bool HasCustom => true;
 		public override bool DrawCustom(Rect fullRect)
 		{
 			if(TDWidgets.FloatRangeUB(fullRect.RightHalfClamped(row.FinalX), id, ref capacityRange, valueStyle: ToStringStyle.PercentZero))
@@ -1512,6 +1516,7 @@ namespace TD_Find_Lib
 			ContentsUtility.AvailableInGame(t => (t as Pawn)?.abilities?.AllAbilitiesForReading.Select(a => a.def));
 
 
+		protected override bool HasCustom => true;
 		public override bool DrawCustom(Rect fullRect)
 		{
 			RowButtonFloatMenuEnum(filterType, newValue => filterType = newValue, 
@@ -1687,8 +1692,15 @@ namespace TD_Find_Lib
 
 			//else if (filterType == RelationFilterType.All)
 			// Just list.All() here would return true for anyone without a father. 
-			// This filter checks 1) you have at least one father 1) all those fathers match the filters.
-			return RelationsFor(pawn).Count() > 0 && RelationsFor(pawn).All(otherPawn => children.AppliesTo(otherPawn));
+			// This filter checks 1) you have at least one father 2) all those fathers match the filters.
+			bool hasAny = false;
+			foreach (Pawn otherPawn in RelationsFor(pawn))
+			{
+				hasAny = true;
+				if (!children.AppliesTo(otherPawn))
+					return false;
+			}
+			return hasAny;
 
 		}
 
@@ -1799,6 +1811,7 @@ namespace TD_Find_Lib
 			};
 		}
 
+		protected override bool HasCustom => true;
 		public override bool DrawCustom(Rect fullRect)
 		{
 			if (row.ButtonText(GetTimeText(timeType)))

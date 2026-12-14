@@ -1,9 +1,9 @@
 using System;
+using System.Collections.Concurrent;
 using System.Reflection;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
-using System.Threading.Tasks;
 using Verse;
 using RimWorld;
 using UnityEngine;
@@ -30,9 +30,12 @@ namespace TD_Find_Lib
 			SetColored();
 		}
 
+		/// <summary>Creates an empty instance of this concrete <see cref="FieldData"/> subclass without reflection.</summary>
+		protected abstract FieldData CreateCloneInstance();
+
 		public virtual FieldData Clone()
 		{
-			FieldData clone = (FieldData)Activator.CreateInstance(GetType());
+			FieldData clone = CreateCloneInstance();
 
 			clone.type = type;
 			clone.fieldType = fieldType;
@@ -86,17 +89,18 @@ namespace TD_Find_Lib
 
 		// TooltipDetails for field/type, not so much the readable TextName: e.g. (CompPower) ThingWithComps.GetComp
 		// Cannot put <> in a tooltip string because it strips those tags when calculating size. ugh.
-		public static Assembly coreAssembly = typeof(Thing).Assembly;
+		public static readonly Assembly coreAssembly = typeof(Thing).Assembly;
+		private static readonly ConcurrentDictionary<Assembly, string> s_modNameCache = new();
 		private static string ModNameFor(Type assType)
 		{
 			Assembly ass = assType.Assembly;
-			if (ass != coreAssembly)
-			{
-				return LoadedModManager.RunningModsListForReading
-					.FirstOrDefault(p => p.assemblies.loadedAssemblies.Contains(ass))
-					?.Name; //null means it's a System dll
-			}
-			return null;
+			if (ass == coreAssembly)
+				return null;
+
+			return s_modNameCache.GetOrAdd(ass, static a =>
+				LoadedModManager.RunningModsListForReading
+					.FirstOrDefault(p => p.assemblies.loadedAssemblies.Contains(a))
+					?.Name); // null means it's a System dll
 		}
 		public virtual string TooltipDetails
 		{
@@ -148,21 +152,17 @@ namespace TD_Find_Lib
 		public class Comparer : IEqualityComparer<FieldData>
 		{
 			public bool Equals(FieldData x, FieldData y) =>
-				x.type == y.type && x.fieldType == y.fieldType && x.name == y.name;
+				ReferenceEquals(x, y) || (x != null && y != null && x.GetType() == y.GetType() && x.type == y.type && x.fieldType == y.fieldType && x.name == y.name);
 
 			public int GetHashCode(FieldData data) =>
-				data.type.GetHashCode() ^ data.fieldType.GetHashCode() ^ data.name.GetHashCode();
+				HashCode.Combine(data.GetType(), data.type, data.fieldType, data.name);
 		}
 
-		private Dictionary<FieldData, object> accessors = new(new Comparer());
+		private static readonly ConcurrentDictionary<FieldData, object> s_accessors = new(new Comparer());
 		public virtual void Make(ThingQueryCustom p)
 		{
 			parentQuery = p;
-			if (!accessors.TryGetValue(this, out object accessor))
-			{
-				accessor = MakeAccessor();
-				accessors[this] = accessor;
-			}
+			object accessor = s_accessors.GetOrAdd(this, static fd => fd.MakeAccessor());
 			SetAccessor(accessor);
 		}
 
@@ -173,64 +173,58 @@ namespace TD_Find_Lib
 		// When user selects this
 		public virtual void PostSelected() { }
 
-		// Static listers for ease of use
-		// Here we hold all fields known
-		// Just the type+name until they're used, then they'll be Clone()d
-		// and Make()d to create an actual accessor delegate.
-		// (TODO: global dict to hold those delegates since we now clone things since they hold comparision data)
-		// And we'll add in other type/fields when accessed.
-		private static readonly Dictionary<Type, List<FieldData>> declaredFields = new();
-		private static readonly Dictionary<Type, List<FieldData>> declaredFieldsPrivate = new();
+		// Thread-safe static caches for known type fields and options
+		private static readonly ConcurrentDictionary<Type, List<FieldData>> declaredFields = new();
+		private static readonly ConcurrentDictionary<Type, List<FieldData>> declaredFieldsPrivate = new();
 		public static List<FieldData> FieldsFor(Type type, bool includePrivate = false)
 		{
 			var dict = includePrivate ? declaredFieldsPrivate : declaredFields;
-			if (!dict.TryGetValue(type, out var fieldsForType))
-			{
-				fieldsForType = new(FindFields(type, includePrivate));
-				dict[type] = fieldsForType;
-			}
-			return fieldsForType;
+			return dict.GetOrAdd(type, static (t, priv) => new List<FieldData>(FindFields(t, priv)), includePrivate);
 		}
 
 
 		// All FieldData options for a subclass and its parents
-		private static readonly Dictionary<Type, List<FieldData>> typeFieldOptions = new();
-		private static readonly Dictionary<Type, List<FieldData>> typeFieldOptionsPrivate = new();
-		private static readonly Type[] baseTypes = new[] { typeof(Thing), typeof(Def), typeof(object), null };
+		private static readonly ConcurrentDictionary<Type, List<FieldData>> typeFieldOptions = new();
+		private static readonly ConcurrentDictionary<Type, List<FieldData>> typeFieldOptionsPrivate = new();
+		private static bool IsBaseTypeBoundary(Type type) =>
+			type == null || type == typeof(Thing) || type == typeof(Def) || type == typeof(object);
+
 		public static List<FieldData> GetOptions(Type baseType, bool includePrivate = false)
 		{
 			var options = includePrivate ? typeFieldOptionsPrivate : typeFieldOptions;
-			if (!options.TryGetValue(baseType, out var list))
+			return options.GetOrAdd(baseType, static (bt, priv) => BuildOptionsForType(bt, priv), includePrivate);
+		}
+
+		private static List<FieldData> BuildOptionsForType(Type baseType, bool includePrivate)
+		{
+			Type type = baseType;
+			List<FieldData> list = new();
+
+			// Special Def comparators
+			if (typeof(Def).IsAssignableFrom(type))
 			{
-				Type type = baseType;
-
-				list = new();
-				options[type] = list;
-
-				// Special Def comparators
-				if (typeof(Def).IsAssignableFrom(type))
-				{
-					list.Add(NewData(typeof(DefData<>), new Type[] { type }));
-				}
-
-				// Long list of Field comparators
-				list.AddRange(FieldsFor(type, includePrivate));
-
-				// And parent class comparators
-				while (!baseTypes.Contains(type))
-				{
-					type = type.BaseType;
-					list.AddRange(FieldsFor(type, includePrivate));
-				}
-
-				// Special accessors
-				foreach (Type subType in baseType.AllSubclassesNonAbstract())
-					list.Add(new AsSubclassData(baseType, subType));
-
-				// Special comparators
-				list.Add(new ObjIsNull(typeof(object)));
-				list.Add(new ObjIsNotNull(typeof(object)));
+				list.Add(NewData(typeof(DefData<>), new Type[] { type }));
 			}
+
+			// Long list of Field comparators
+			list.AddRange(FieldsFor(type, includePrivate));
+
+			// And parent class comparators
+			while (!IsBaseTypeBoundary(type))
+			{
+				type = type.BaseType;
+				if (type != null)
+					list.AddRange(FieldsFor(type, includePrivate));
+			}
+
+			// Special accessors
+			foreach (Type subType in baseType.AllSubclassesNonAbstract())
+				list.Add(new AsSubclassData(baseType, subType));
+
+			// Special comparators
+			list.Add(new ObjIsNull(typeof(object)));
+			list.Add(new ObjIsNotNull(typeof(object)));
+
 			return list;
 		}
 
@@ -449,6 +443,7 @@ namespace TD_Find_Lib
 	// Subclasses to get a simple class object field/property
 	public class ClassFieldData : FieldDataClassMember
 	{
+		protected override FieldData CreateCloneInstance() => new ClassFieldData();
 		public ClassFieldData() { }
 		public ClassFieldData(Type type, Type fieldType, string name)
 			: base(type, fieldType, name)
@@ -467,6 +462,7 @@ namespace TD_Find_Lib
 
 	public class ClassPropData<T> : FieldDataClassMember
 	{
+		protected override FieldData CreateCloneInstance() => new ClassPropData<T>();
 		public ClassPropData() { }
 		public ClassPropData(Type fieldType, string name)
 			: base(typeof(T), fieldType, name)
@@ -506,6 +502,7 @@ namespace TD_Find_Lib
 	{
 		private Type extensionClass;
 
+		protected override FieldData CreateCloneInstance() => new ClassExtensionData<T>();
 		public ClassExtensionData() { }
 		public ClassExtensionData(Type fieldType, string name, Type extensionClass)
 			: base(typeof(T), fieldType, name)
@@ -556,6 +553,7 @@ namespace TD_Find_Lib
 	{
 		private Type extensionClass;
 
+		protected override FieldData CreateCloneInstance() => new ClassExtensionThingPosMapData();
 		public ClassExtensionThingPosMapData() { }
 		public ClassExtensionThingPosMapData(Type fieldType, string name, Type extensionClass)
 			: base(typeof(Thing), fieldType, name)
@@ -604,6 +602,7 @@ namespace TD_Find_Lib
 	// FieldData for ThingComp, a hand-picked handler for this generic method
 	public class ThingCompData<T> : FieldDataClassMember where T : ThingComp
 	{
+		protected override FieldData CreateCloneInstance() => new ThingCompData<T>();
 		public ThingCompData()
 			: base(typeof(ThingWithComps), typeof(T), nameof(ThingWithComps.GetComp))
 		{ }
@@ -629,6 +628,7 @@ namespace TD_Find_Lib
 	//FieldData for "as subclass"
 	public class AsSubclassData : FieldDataClassMember
 	{
+		protected override FieldData CreateCloneInstance() => new AsSubclassData();
 		public AsSubclassData() { }
 		public AsSubclassData(Type type, Type subType)
 			: base(type, subType, "as subclass")//notranslate
@@ -655,6 +655,7 @@ namespace TD_Find_Lib
 	// Subclasses to get an enumerable field/property
 	public class EnumerableFieldData : FieldDataEnumerableMember
 	{
+		protected override FieldData CreateCloneInstance() => new EnumerableFieldData();
 		public EnumerableFieldData() { }
 		public EnumerableFieldData(Type type, Type fieldType, string name)
 			: base(type, fieldType, name)
@@ -674,6 +675,7 @@ namespace TD_Find_Lib
 
 	public class EnumerablePropData<T> : FieldDataEnumerableMember
 	{
+		protected override FieldData CreateCloneInstance() => new EnumerablePropData<T>();
 		public EnumerablePropData() { }
 		public EnumerablePropData(Type fieldType, string name)
 			: base(typeof(T), fieldType, name)
@@ -696,6 +698,7 @@ namespace TD_Find_Lib
 	{
 		private Type extensionClass;
 
+		protected override FieldData CreateCloneInstance() => new EnumerableExtensionData<T>();
 		public EnumerableExtensionData() { }
 		public EnumerableExtensionData(Type fieldType, string name, Type extensionClass)
 			: base(typeof(T), fieldType, name)
@@ -758,6 +761,7 @@ namespace TD_Find_Lib
 
 	public class BoolFieldData : BoolData
 	{
+		protected override FieldData CreateCloneInstance() => new BoolFieldData();
 		public BoolFieldData() { }
 		public BoolFieldData(Type type, string name)
 			: base(type, name)
@@ -777,6 +781,7 @@ namespace TD_Find_Lib
 
 	public class BoolPropData<T> : BoolData where T : class
 	{
+		protected override FieldData CreateCloneInstance() => new BoolPropData<T>();
 		public BoolPropData() { }
 		public BoolPropData(string name)
 			: base(typeof(T), name)
@@ -890,6 +895,7 @@ namespace TD_Find_Lib
 
 	public class IntFieldData : IntData
 	{
+		protected override FieldData CreateCloneInstance() => new IntFieldData();
 		public IntFieldData() { }
 		public IntFieldData(Type type, string name)
 			: base(type, name)
@@ -909,6 +915,7 @@ namespace TD_Find_Lib
 
 	public class IntPropData<T> : IntData where T : class
 	{
+		protected override FieldData CreateCloneInstance() => new IntPropData<T>();
 		public IntPropData() { }
 		public IntPropData(string name)
 			: base(typeof(T), name)
@@ -1023,6 +1030,7 @@ namespace TD_Find_Lib
 
 	public class FloatFieldData : FloatData
 	{
+		protected override FieldData CreateCloneInstance() => new FloatFieldData();
 		public FloatFieldData() { }
 		public FloatFieldData(Type type, string name)
 			: base(type, name)
@@ -1043,6 +1051,7 @@ namespace TD_Find_Lib
 
 	public class FloatPropData<T> : FloatData where T : class
 	{
+		protected override FieldData CreateCloneInstance() => new FloatPropData<T>();
 		public FloatPropData() { }
 		public FloatPropData(string name)
 			: base(typeof(T), name)
@@ -1065,19 +1074,20 @@ namespace TD_Find_Lib
 	// todo: handled modded enums, loading library filter without mod loaded?..
 	public abstract class EnumData<TEnum> : FieldDataComparer where TEnum : Enum
 	{
+		private static readonly bool s_isFlags = typeof(TEnum).IsDefined(typeof(FlagsAttribute), false);
 		public MaskFilterEnum<TEnum> mask;
 		private readonly bool flags;
 
 		public EnumData()
 		{
 			mask = new();
-			flags = typeof(TEnum).GetCustomAttributes<FlagsAttribute>().Any();
+			flags = s_isFlags;
 		}
 		public EnumData(Type type, string name)
 			: base(type, typeof(TEnum), name)
 		{
 			mask = new();
-			flags = typeof(TEnum).GetCustomAttributes<FlagsAttribute>().Any();
+			flags = s_isFlags;
 		}
 		public override void PostExposeData()
 		{
@@ -1131,6 +1141,7 @@ namespace TD_Find_Lib
 
 	public class EnumFieldData<TEnum> : EnumData<TEnum> where TEnum : Enum
 	{
+		protected override FieldData CreateCloneInstance() => new EnumFieldData<TEnum>();
 		public EnumFieldData() { }
 		public EnumFieldData(Type type, string name)
 			: base(type, name)
@@ -1150,6 +1161,7 @@ namespace TD_Find_Lib
 
 	public class EnumPropData<T, TEnum> : EnumData<TEnum> where TEnum : Enum where T : class
 	{
+		protected override FieldData CreateCloneInstance() => new EnumPropData<T, TEnum>();
 		public EnumPropData() { }
 		public EnumPropData(string name)
 			: base(typeof(T), name)
@@ -1171,6 +1183,7 @@ namespace TD_Find_Lib
 
 	public class ObjIsNull : FieldDataComparer
 	{
+		protected override FieldData CreateCloneInstance() => new ObjIsNull();
 		public ObjIsNull() { }
 		public ObjIsNull(Type type)
 			: base(type, typeof(bool), "is null")//notranslate
@@ -1185,6 +1198,7 @@ namespace TD_Find_Lib
 
 	public class ObjIsNotNull : FieldDataComparer
 	{
+		protected override FieldData CreateCloneInstance() => new ObjIsNotNull();
 		public ObjIsNotNull() { }
 		public ObjIsNotNull(Type type)
 			: base(type, typeof(bool), "is not null")//notranslate
@@ -1288,6 +1302,7 @@ namespace TD_Find_Lib
 
 	public class StringFieldData : StringData
 	{
+		protected override FieldData CreateCloneInstance() => new StringFieldData();
 		public StringFieldData() { }
 		public StringFieldData(Type type, string name)
 			: base(type, name)
@@ -1306,6 +1321,7 @@ namespace TD_Find_Lib
 
 	public class StringPropData<T> : StringData where T : class
 	{
+		protected override FieldData CreateCloneInstance() => new StringPropData<T>();
 		public StringPropData() { }
 		public StringPropData(string name)
 			: base(typeof(T), name)
@@ -1347,6 +1363,8 @@ namespace TD_Find_Lib
 					compareTo = (TDef)GenDefDatabase.GetDefSilentFail(typeof(TDef), compareToName, false);
 			}
 		}
+		protected override FieldData CreateCloneInstance() => new DefData<TDef>();
+
 		public override FieldData Clone()
 		{
 			DefData<TDef> clone = (DefData<TDef>)base.Clone();

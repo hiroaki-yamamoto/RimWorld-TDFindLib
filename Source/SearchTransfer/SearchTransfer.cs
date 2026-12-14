@@ -223,8 +223,8 @@ namespace TD_Find_Lib
 		: TransferRegistryCore<ISearchReceiver, ISearchGroupReceiver, ISearchLibraryReceiver, ISearchProvider>,
 		  ISearchTransferRegistry
 	{
-		private static SearchTransferRegistry _instance;
-		public static SearchTransferRegistry Instance => _instance ??= new SearchTransferRegistry();
+		private static readonly SearchTransferRegistry s_instance = new();
+		public static SearchTransferRegistry Instance => s_instance;
 	}
 
 	/// <summary>
@@ -342,13 +342,14 @@ namespace TD_Find_Lib
 		public QuerySearch ProvideSingle() => null;
 		public SearchGroup ProvideGroup() => null;
 
-		private static List<SearchGroup> _library;
-		private static List<SearchGroup> Library => _library ??= ScribeXmlFromString.LoadListFromString<SearchGroup>(
+		private static readonly Lazy<List<SearchGroup>> s_library = new(() => ScribeXmlFromString.LoadListFromString<SearchGroup>(
 			File.ReadAllText(
 				GenFile.ResolveCaseInsensitiveFilePath(
 					LoadedModManager.GetMod<Mod>().Content.ModMetaData.RootDir.FullName
 					+ Path.DirectorySeparatorChar + "About", "DefaultSearches.xml")),
-			null, null);
+			null, null));
+
+		private static List<SearchGroup> Library => s_library.Value;
 
 		public static List<SearchGroup> CopyLibrary => Library.Select(g => g.Clone(default)).ToList();
 

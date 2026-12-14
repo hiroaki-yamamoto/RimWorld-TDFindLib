@@ -1,7 +1,5 @@
-using System;
 using System.Collections.Generic;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using TD_Find_Lib;
 
 namespace TD_Find_Lib.Tests
 {

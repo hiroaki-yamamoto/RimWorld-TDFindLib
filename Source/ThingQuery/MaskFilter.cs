@@ -22,14 +22,8 @@ namespace TD_Find_Lib
 			// Subclasses should SetLabel in ctor.
 		}
 
-		public virtual MaskFilter<T, TGroup> Clone()
-		{
-			MaskFilter<T, TGroup> clone = (MaskFilter<T, TGroup>)Activator.CreateInstance(GetType());
-			clone.label = label;
-			clone.mustHave = mustHave;
-			clone.cantHave = cantHave;
-			return clone;
-		}
+		/// <summary>Creates a deep copy of this mask filter without using reflection.</summary>
+		public abstract MaskFilter<T, TGroup> Clone();
 
 		public virtual void PostExposeData()
 		{
@@ -246,18 +240,18 @@ namespace TD_Find_Lib
 		/// <inheritdoc />
 		public override bool AppliesTo(T check) => _core.AppliesTo(check);
 
-		private readonly string defaultLabel = default(T).ToString();
+		private static readonly string s_defaultLabel = default(T).ToString();
 		public override string MakeLabel(T val)
 		{
 			string result = val.ToString();
-			if (result == defaultLabel)
+			if (result == s_defaultLabel)
 				return "TD.AnyOption".Translate();
 			return result;
 		}
 		public override string MakeLabelGroup(T val)
 		{
 			string result = val.ToString();
-			if (result == defaultLabel)
+			if (result == s_defaultLabel)
 				return "";
 			return result;
 		}

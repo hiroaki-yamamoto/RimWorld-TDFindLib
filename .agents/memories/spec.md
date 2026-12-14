@@ -28,73 +28,66 @@ Originally authored by **Uuugggg** and maintained under `Memegoddess.TDFindLib`,
 
 ## 2. Architecture & Design Principles
 
-The codebase is built on **SOLID principles** and performance-oriented design to minimize GC allocations during gameplay ticks.
+The codebase is split into two runtime assemblies — a RimWorld-independent core library (**`TD_Find_Lib.Core`**, under `Core/`) and the RimWorld/Unity mod adapter (**`TD_Find_Lib`**, under `Source/`) — built on **SOLID principles**, **multi-threaded safety**, **reflection avoidance**, and low-allocation performance during gameplay ticks. Binary compatibility for external mods referencing types moved to `Core` is maintained via `[assembly: TypeForwardedTo(...)]` in `Source/Properties/TypeForwarding.cs`.
 
 ```mermaid
 graph TD
-    subgraph UI ["User Interface Layer"]
+    subgraph UI ["User Interface Layer (Source)"]
         SearchEditorWindow["SearchEditorWindow / SearchViewerWindow"]
         GroupLibraryWindow["GroupLibraryWindow"]
         ResultThingListWindow["ResultThingListWindow & ThingListDrawer"]
+        DialogChooseThingDef["Dialog_ChooseThingDef"]
     end
 
-    subgraph CoreEngine ["Core Search Engine"]
+    subgraph ModAdapter ["RimWorld Adapter Layer (Source)"]
         QuerySearch["QuerySearch (Root Orchestrator)"]
-        SearchParameters["SearchParameters (Map & List Types)"]
-        SearchResult["SearchResult (Matches & Counts)"]
+        SearchParameters["SearchParameters & SearchResult"]
         HeldQueries["HeldQueries (Composite Filter)"]
-    end
-
-    subgraph Queries ["Query Hierarchy (ThingQuery)"]
-        ThingQueryBase["ThingQuery (Abstract)"]
-        ThingQueryWithOption["ThingQueryWithOption<T>"]
-        ThingQueryDropDown["ThingQueryDropDown<T>"]
-        ThingQueryAndOrGroup["ThingQueryAndOrGroup (AND/OR/Any X)"]
-        ThingQueryCustom["ThingQueryCustom (Reflection Engine)"]
-        ThingQuerySpecialized["Specific Queries (Stat, Health, Gear...)"]
-    end
-
-    subgraph DataSourcing ["Candidate Data Sourcing (Strategy Pattern)"]
-        Dispatcher["ThingSourceDispatcher"]
-        Providers["IThingSourceProvider implementations<br/>(Pawns, Items, Buildings, Plants, Inventory...)"]
-    end
-
-    subgraph Storage ["Search Transfer & Storage"]
-        TransferRegistry["SearchTransferRegistry & SearchTransfer"]
-        StorageParent["ISearchStorageParent (Mod Settings)"]
-        ClipboardTransfer["ClipboardTransfer (XML Scribe)"]
+        ThingQueryHierarchy["ThingQuery Hierarchy & Built-in Factories"]
+        Dispatcher["ThingSourceDispatcher & IThingSourceProvider"]
+        TransferFacade["SearchTransfer, SearchStorage & MenuBuilder"]
         GameComp["TDFindLibGameComp (Periodic Refresh)"]
     end
 
-    UI --> CoreEngine
-    CoreEngine --> SearchParameters
-    CoreEngine --> SearchResult
-    CoreEngine --> HeldQueries
-    HeldQueries --> ThingQueryBase
-    ThingQueryBase <|-- ThingQueryWithOption
-    ThingQueryWithOption <|-- ThingQueryDropDown
-    ThingQueryBase <|-- ThingQueryAndOrGroup
-    ThingQueryBase <|-- ThingQueryCustom
-    ThingQueryDropDown <|-- ThingQuerySpecialized
+    subgraph PureCore ["Pure Domain Core (TD_Find_Lib.Core)"]
+        QueryCore["QueryGroupEvaluator & QueryFilterEvaluator"]
+        ScopeCore["SearchScopeRules & SearchExecutionUtility"]
+        SourceCore["SourceDispatcherCore, ThingSourcePolicies & GatherFilterCore"]
+        FilterCore["EnumMaskFilterCore, SetMaskFilterCore & UnboundedRange"]
+        CandidateCore["SearchCandidateCacheCore & SearchCandidateFilterCore"]
+        TransferCore["TransferRegistryCore, TransferMenuPlanner & SourceMatcher"]
+        UtilCore["FoodIngredientAnalyzer, RectLayoutMath, XmlStringValidator, EnumEx, LinqEx"]
+    end
 
-    CoreEngine --> Dispatcher
-    Dispatcher --> Providers
-    UI --> Storage
-    Storage --> TransferRegistry
-    Storage --> GameComp
+    UI --> ModAdapter
+    DialogChooseThingDef --> CandidateCore
+    ModAdapter --> PureCore
+    QuerySearch --> SearchParameters
+    QuerySearch --> HeldQueries
+    QuerySearch --> Dispatcher
+    QuerySearch --> ScopeCore
+    HeldQueries --> QueryCore
+    HeldQueries --> ThingQueryHierarchy
+    Dispatcher --> SourceCore
+    TransferFacade --> TransferCore
+    TransferFacade --> GameComp
 ```
 
 ### Key Architectural Patterns
-1. **Strategy Pattern (`IThingSourceProvider` & `ThingSourceDispatcher`)**:
-   Candidate gathering on maps is decoupled from search execution. Adding a new source category (e.g., custom modded objects) does not require modifying `QuerySearch`.
-2. **Composite Pattern (`ThingQueryAndOrGroup`, `HeldQueries`)**:
+1. **Clean Core / Adapter Separation (`TD_Find_Lib.Core` & `TypeForwarding`)**:
+   Pure algorithmic and domain logic resides in `Core/TD_Find_Lib.Core.csproj` with zero Unity/RimWorld dependencies, enabling fast cross-platform CI testing (`Tests.Core/`). `Source/Properties/TypeForwarding.cs` preserves binary compatibility for third-party mods compiled against older `TD_Find_Lib.dll` builds.
+2. **Strategy Pattern (`IThingSourceProvider`, `ISourceProviderCore` & `SourceDispatcherCore`)**:
+   Candidate gathering on maps is decoupled from search execution. `SourceDispatcherCore` maintains a volatile copy-on-write snapshot array for lock-free, zero-allocation hot-path dispatch.
+3. **Composite Pattern (`ThingQueryAndOrGroup`, `HeldQueries`, `QueryGroupEvaluator`)**:
    Queries can contain sub-queries with nested boolean logic (`MatchAllQueries = true/false` or `anyMin` threshold), allowing complex expressions such as `(A OR B) AND NOT (C AND D)`.
-3. **Facade Pattern (`SearchStorage`, `SearchTransfer`)**:
+4. **Facade Pattern (`SearchStorage`, `SearchTransfer`)**:
    High-level GUI extension methods simplify opening library dialogs, import menus, and export menus across varied storage endpoints.
-4. **Interface Segregation Principle (ISP)**:
-   Transfers are segregated into `ISingleSearchProvider`, `IGroupSearchProvider`, `ILibrarySearchProvider`, `ISearchReceiver`, and float-menu variants (`ISearchReceiverFloat`).
-5. **Zero/Low Allocation Optimization**:
-   Static comparisons (`DefaultThingComparison`), fast string search caching (`ThingDefSearchCache`), and tick-throttling (`oncePerTick`) ensure minimal GC overhead.
+5. **Interface Segregation Principle (ISP)**:
+   Transfers are segregated into `ISingleSearchProvider`, `IGroupSearchProvider`, `ILibrarySearchProvider`, `ISearchProvider`, `ISearchReceiver`, `ISearchGroupReceiver`, `ISearchLibraryReceiver`, and float-menu variants (`ISearchReceiverFloat`, `ISearchGroupReceiverFloat`).
+6. **Reflection Avoidance**:
+   Built-in query instantiation (`ThingQueryMaker.s_builtInFactories`), preselect defaults (`ThingQuery.TryApplyDefaultValue`), custom inline drawer detection (`ThingQueryDropDown<T>.HasCustom`), mask cloning (`MaskFilter<T, TGroup>.Clone`), and `FieldData` cloning (`FieldData.CreateCloneInstance`) all execute without runtime reflection. Reflection is retained only where inherently required (third-party modded query fallbacks, `ThingQueryCustom` C# member inspection, Harmony transpilers, and cached optional `FloatSubMenu` interop).
+7. **Thread-Safe Low-Allocation Execution**:
+   Uses copy-on-write `volatile` arrays, immutable bitmask snapshots (`EnumMaskFilterCore<T>`), lock-free-read `ConcurrentDictionary` caches, `[ThreadStatic]` re-entrant list pools (`try`/`finally` cleanup), `ReadOnlySpan<char>` parsing, `Lazy<T>` singletons, `Interlocked.Increment` IDs, and context-passing delegates (`GatherFilterCore`) to minimize GC overhead while remaining safe under concurrent execution.
 
 ---
 
@@ -120,7 +113,7 @@ Specifies which broad categories of objects to gather as candidates:
 | `FilthInHomeArea` | `0x800` | Filth within `listerFilthInHomeArea.FilthInHomeArea`. |
 
 > [!NOTE]
-> Setting `All` or `Selectable` automatically unsets individual item/pawn/building flags to prevent duplicate scans.
+> Setting `All` or `Selectable` automatically unsets individual item/pawn/building flags to prevent duplicate scans via `SearchScopeRules.FixListType`.
 
 #### `SearchMapType` (Map Target Scope)
 - `CurMap`: Executes strictly on `Find.CurrentMap`.
@@ -129,6 +122,7 @@ Specifies which broad categories of objects to gather as candidates:
 - `ForceCurMap()`: Automatically forces execution to the current map if any child query contains map-dependent references (e.g., custom zones, areas).
 
 ### 3.2 Search Execution Lifecycle (`QuerySearch.RemakeList`)
+`QuerySearch.RemakeList` is synchronized via an instance lock (`_remakeLock`), delegates tick-throttling to `SearchExecutionUtility.ShouldExecuteThisTick`, gathers candidates directly into per-map result lists via lock-free copy-on-write `ThingSourceDispatcher` / `GatherFilterCore`, filters via thread-safe re-entrant `QueryGroupEvaluator.Filter`, and sorts via `SearchExecutionUtility.CompareThingSortKeys`.
 
 ```mermaid
 sequenceDiagram
@@ -159,7 +153,7 @@ sequenceDiagram
 ```
 
 ### 3.3 Sorting & Determinism
-Result items are ordered using `QuerySearch.DefaultThingComparison`:
+Result items are ordered using `QuerySearch.DefaultThingComparison` (delegating to `SearchExecutionUtility.CompareThingSortKeys`):
 1. **Primary**: `a.def.shortHash.CompareTo(b.def.shortHash)`
 2. **Secondary**: `a.Stuff.shortHash.CompareTo(b.Stuff.shortHash)` (0 if null)
 3. **Tertiary**: `(a.Position.x + a.Position.z * 1000).CompareTo(b.Position.x + b.Position.z * 1000)`
@@ -170,18 +164,19 @@ Result items are ordered using `QuerySearch.DefaultThingComparison`:
 
 ### 4.1 Base Query Model (`ThingQuery`)
 
-All queries inherit from `ThingQuery` (or derived generic base classes).
+All queries inherit from `ThingQuery` (or derived generic base classes) and implement `IQueryFilterNode<Thing>`. Unique widget IDs are generated thread-safely via `Interlocked.Increment`.
 
 ```csharp
-public abstract class ThingQuery : IExposable
+public abstract class ThingQuery : IExposable, IQueryFilterNode<Thing>
 {
     public ThingQueryDef def;
     public IQueryHolder parent;
-    public bool enabled;           // Whether this query is active
-    public bool include;           // true = Include matching; false = NOT (Exclude)
+    public virtual bool Enabled { get; } // enabled && DisableReasonCurMap == null
+    public bool include { get; set; }    // true = Include matching; false = NOT (Exclude)
     
     public abstract bool AppliesDirectlyTo(Thing thing);
-    public bool AppliesTo(Thing thing); // Resolves minified/inner things automatically
+    public bool AppliesTo(Thing thing); // Delegates to QueryFilterEvaluator (inner-thing unpacking + negation)
+    public virtual bool TryApplyDefaultValue(string key, string value); // Reflection-free preselect hook
     
     public (bool changed, bool delete) Listing(Listing_StandardIndent listing, bool locked);
     protected virtual bool DrawMain(Rect rect, bool locked, Rect fullRect);
@@ -191,30 +186,30 @@ public abstract class ThingQuery : IExposable
 
 ### 4.2 Generic Base Classes
 - **`ThingQueryWithOption<T>`**:
-  Base class for queries holding a selected state `_sel` of type `T`. Handles Scribe serialization, cross-reference saving by name (`SaveLoadByName`), and error tracking (`DisableReason`, `DisableReasonCurMap`).
+  Base class for queries holding a selected state `_sel` of type `T`. Handles Scribe serialization, cross-reference saving by name (`SaveLoadByName`), safe `null` map short-circuiting in `DoResolveRef`, and error tracking (`DisableReason`, `DisableReasonCurMap`).
 - **`ThingQueryDropDown<T>`**:
-  Adds interactive dropdown float menus (`RowButtonFloatMenuDef`, `RowButtonFloatMenuEnum`).
+  Adds interactive dropdown float menus (`RowButtonFloatMenuDef`, `RowButtonFloatMenuEnum`) and custom inline rendering via `protected virtual bool HasCustom => false` + `DrawCustom(Rect)` (reflection-free).
 - **`ThingQueryCategorizedDropdown<T, C>`**:
   Two-tier dropdown where items of type `T` are organized under category `C` (e.g., `ThingDef` grouped by `ThingCategoryDef`).
 - **`ThingQueryFloatRange` / `ThingQueryIntRange`**:
-  Numerical range filtering using `FloatRangeUB` / `IntRangeUB` (unbounded ranges supporting open-ended `<` or `>` bounds).
+  Numerical range filtering using `FloatRangeUB` / `IntRangeUB` (backed by `UnboundedFloatRange` / `UnboundedIntRange` in `Core`).
 - **`ThingQueryMask<T>`**:
-  Bitwise or flag mask filtering.
+  Dual-mask filtering backed by `MaskFilterDef<T>` / `SetMaskFilterCore<T>` (and `MaskFilterEnum<T>` / `EnumMaskFilterCore<T>` for flag enums) with reflection-free `Clone()`.
 
 ### 4.3 Composite & Relational Queries
 - **`ThingQueryAndOrGroup`**:
-  Contains nested child queries. Provides three matching modes via `ButtonToggleAny`:
+  Contains nested child queries evaluated via `QueryGroupEvaluator`. Provides three matching modes via `ButtonToggleAny`:
   - `MatchAllQueries = true`: All child queries must match (**AND**).
   - `MatchAllQueries = false, anyMin = 0`: At least one child query must match (**OR**).
   - `anyMin >= 1`: At least $X$ child queries must match (**Any $X$ of**).
 - **`ThingQueryInventory`**:
-  Recursively checks either things held inside this container (`holdingThis = false`) or parent holders containing this item (`holdingThis = true`).
+  Recursively checks either things held inside this container (`holdingThis = false`) or parent holders containing this item (`holdingThis = true`), using a thread-local re-entrant list pool for safe nested and concurrent evaluation.
 - **`ThingQueryEquipment`**:
   Filters items worn, equipped, held in inventory, or carried by a pawn (`EquipmentFilterType`: `Any`, `Primary`, `Equipment`, `Apparel`, `Inventory`, `Carried`, `Unused`).
 - **`ThingQueryNearby`**:
   Filters things located within $N$ tiles on the map grid. Uses `map.thingGrid.ThingsListAtFast` and bounds clipping for high performance.
 - **`ThingQueryCustom`**:
-  Reflection-based advanced query engine. Allows dynamic navigation of C# members (`FieldDataMember`, `FieldDataProperty`, `FieldDataMethod`, `CompPower`, `CompRefuelable`) with comparison operators.
+  Reflection-based advanced query engine. Allows dynamic navigation of C# members (`FieldDataMember`, `FieldDataProperty`, `FieldDataMethod`, `CompPower`, `CompRefuelable`) with comparison operators. Uses reflection-free `CreateCloneInstance()` overrides and thread-safe `ConcurrentDictionary` caches for accessors, member discovery, and mod-name resolution.
 
 ---
 
@@ -236,7 +231,10 @@ Queries are registered via `ThingQueryDef` and `ThingQueryCategoryDef` in XML.
 | `Query_Reserved` | Reservation | `ThingQueryReserved` | Whether reserved by colonists/jobs. |
 | `Query_Art` | Is art | `ThingQueryArt` | Checks artwork comp and author. |
 | `Query_Accessible` | Accessible parts | `ThingQueryAccessible` | Salvageable materials from deconstruction/butchering. |
-| `Query_Onscreen` | Currently on screen | `ThingQueryOnscreen` | Visible within current camera view. |
+| `Query_Onscreen` | Currently on screen | `ThingQueryOnScreen` | Visible within current camera view (`CurMapOnly`). |
+| `Query_FoodIngredient` | Food ingredient | `ThingQueryFoodIngredient` | Filters meals/baby food by `CompIngredients` ingredient or category via `FoodIngredientAnalyzer`. |
+| `Query_Mod` | From mod | `ThingQueryModded` | Filters things originating from a specific `ModContentPack`. |
+| `Query_Group` | Query group | `ThingQueryAndOrGroup` | Nested composite AND / OR / Any X of filter group. |
 
 ### 5.2 Pawn Details & Properties
 | DefName | Category | Query Class | Description |
@@ -268,17 +266,18 @@ Queries are registered via `ThingQueryDef` and `ThingQueryCategoryDef` in XML.
 - **Royalty**:
   - `ThingQueryRoyalTitle`: Title in faction (or any title).
   - `ThingQueryRoyalTitleRange`: Seniority range filtering.
-  - `ThingQueryPermit`: Active royal permits.
-  - `ThingQueryPsyfocus`: Current psyfocus percentage.
+  - `ThingQueryRoyalTitleRequirementUnmet`: Unmet throne, bedroom, food, or apparel requirements.
+  - `ThingQueryHonor`: Royal favor range by faction.
+  - `ThingQueryPermit` & `ThingQueryPermitPoints`: Active royal permits and permit points.
+  - `ThingQueryPsyfocus` & `ThingQueryEntropyValue`: Current psyfocus percentage and neural heat.
 - **Ideology**:
-  - `ThingQueryThingStyle` & `ThingQueryStyleCategory`: Memes, style categories, and structure styling.
-  - `ThingQueryPrecept`: Beliefs and precepts.
+  - `ThingQueryThingStyle` & `ThingQueryStyleCategory`: Style categories and item styling.
+  - `ThingQueryIdeoligion`, `ThingQueryMeme`, `ThingQueryPrecept`, `ThingQueryRole`: Ideoligions, memes, precepts (with $O(N)$ single-precept issue grouping), and specialist roles.
+  - `ThingQueryWeaponClass`, `ThingQueryWeaponDisposition`, `ThingQueryVeneratedAnimal`, `ThingQueryIdeoXenotype`: Ideoligion-linked weapon/animal/xenotype filters.
   - `ThingQueryGauranlen`: Gauranlen tree connection and dryad roles.
 - **Biotech**:
-  - `ThingQueryMechanitorBandwidth`: Mechanitor bandwidth (total, used, free).
-  - `ThingQueryMechOverseer`: Controlled mechs / overseer relation.
-  - `ThingQueryMechWeightClass`: Mechanoid size class.
-  - `ThingQueryXenotype` & `ThingQueryGene`: Xenotype and specific genes.
+  - `ThingQueryMechanitorBandwidth`, `ThingQueryMechBandwidthCost`, `ThingQueryMechOverseer`, `ThingQueryMechWeightClass`, `ThingQueryMechWorkMode`, `ThingQueryMechFeral`: Mechanitor and mechanoid controls.
+  - `ThingQueryXenotype` & `ThingQueryGene` (with thread-safe `ThingQueryGeneCategory` evaluation): Xenotype and specific endogene/xenogene matching.
 - **Odyssey** (v1.6 / v1.7):
   - `ThingQueryIsUnique`: Unique weapons with `CompUniqueWeapon`.
   - `ThingQueryPercentFuel`, `ThingQueryPercentCapacity`, `ThingQueryIsOnCooldown`: Pilot console engine metrics (`CompPilotConsole`).
@@ -287,15 +286,16 @@ Queries are registered via `ThingQueryDef` and `ThingQueryCategoryDef` in XML.
 
 ## 6. Transfer, Storage & Serialization
 
-### 6.1 Scribe XML String Serialization (`ScribeXmlFromString`)
-TD Find Lib introduces XML string serialization wrapping RimWorld's internal `Scribe` system. Any object implementing `IExposable` can be converted to and from an XML string directly:
+### 6.1 Scribe XML String Serialization (`ScribeXmlFromString`, `XmlStringValidator`)
+TD Find Lib introduces thread-safe (`s_scribeLock`-guarded) XML string serialization wrapping RimWorld's internal `Scribe` system, with zero-allocation header validation delegated to `XmlStringValidator` (`Core`):
 - `ScribeXmlFromString.SaveAsString(IExposable obj)` $\rightarrow$ `<TypeName><saveable>...</saveable></TypeName>`
 - `ScribeXmlFromString.SaveListAsString<T>(List<T> list)` $\rightarrow$ `<List_TypeName><saveable>...</saveable></List_TypeName>`
+- `ScribeXmlFromString.IsValid<T>(string xmlText)` / `IsValidList<T>(string xmlText)`
 - `ScribeXmlFromString.LoadFromString<T>(string xmlText)`
 - `ScribeXmlFromString.LoadListFromString<T>(string xmlText)`
 
-### 6.2 Search Transfer Registry (`SearchTransferRegistry`)
-Maintains registered providers and receivers:
+### 6.2 Search Transfer Registry (`TransferRegistryCore`, `SearchTransferRegistry`)
+Maintains registered providers and receivers with lock-free copy-on-write snapshot methods (`GetReceiversSnapshot`, `GetGroupReceiversSnapshot`, `GetLibraryReceiversSnapshot`, `GetProvidersSnapshot`) for safe concurrent enumeration alongside backward-compatible list properties:
 ```csharp
 public interface ISearchTransferRegistry
 {
@@ -311,24 +311,24 @@ public interface ISearchTransferRegistry
 
 #### Transfer Sources & Tag Matching (`SearchTransferSourceMatcher`)
 Transfer endpoints expose a `Source` tag string:
-- `null`: Matches universally across all sources (e.g. system clipboard).
-- `"=" + tag`: Matches when importing from a different source (inequality match).
-- `"TagA, TagB"`: Comma-separated tags match if there is any intersection.
+- `null` or empty: Never matches (e.g. system clipboard is available across all sources).
+- `"=" + tag`: Matches when importing from a different source (inequality match via `ReadOnlySpan<char>`).
+- `"TagA, TagB"`: Comma-separated tags match if there is any trimmed token intersection (allocation-free span slicing for small lists; $O(N + M)$ `HashSet<string>` for large lists).
 
 #### Default Endpoints
 1. **`ClipboardTransfer`**: Serializes searches directly to/from `GUIUtility.systemCopyBuffer`.
 2. **`Settings` / `ModSettings`**: Serializes searches to `searchGroups` in the mod configuration file.
-3. **`DefaultSearches`**: Read-only provider loading sample templates from `About/DefaultSearches.xml`.
+3. **`DefaultSearches`**: Read-only provider lazily loading (`Lazy<List<SearchGroup>>`) sample templates from `About/DefaultSearches.xml`.
 
 ---
 
 ## 7. Periodic Refresh System (`TDFindLibGameComp`)
 
 Continuous searches update automatically via `TDFindLibGameComp`, a RimWorld `GameComponent`:
-- Maintains a `RefreshGroup` of active `RefreshQuerySearch` entries.
-- In `GameComponentTick()`:
+- Maintains a `RefreshGroup` of active `RefreshQuerySearch` entries synchronized via `_refreshersLock`.
+- In `GameComponentTick()`, takes a snapshot under lock and guards against non-positive periods:
   ```csharp
-  if (Find.TickManager.TicksGame % refreshSearch.period == 0)
+  if (refreshSearch != null && refreshSearch.period > 0 && ticksGame % refreshSearch.period == 0)
   {
       refreshSearch.search.RemakeList();
   }
@@ -348,11 +348,14 @@ Continuous searches update automatically via `TDFindLibGameComp`, a RimWorld `Ga
    Organizes searches into collapsible groups. Supports drag-and-drop reordering between groups, copying searches (Ctrl+drag), and batch import/export.
 4. **`ResultThingListWindow` & `ThingListDrawer`**:
    Floating viewport docked to the screen corner displaying matching entities with live count, click-to-center camera, right-click jump, and mass selection up to `Selector.MaxNumSelected`.
+5. **`Dialog_ChooseThingDef`**:
+   Virtual-scrolled searchable selector dialog for `ThingDef` and category `(Any)` options, with incremental prefix-narrowing pooling and keyboard Enter confirmation.
 
-### 8.2 Custom Widgets
+### 8.2 Custom Widgets & Utilities
 - **`Listing_StandardIndent`**: Extended listing providing nested indentation (`NestedIndent` / `NestedOutdent`) for hierarchical queries.
 - **`TDWidgets`**: Specialized controls for unbound float ranges, int ranges, and toggle buttons.
-- **`ThingDefSearchCache`**: Pre-processes lower-case searchable strings across all `ThingDef` entries to eliminate string allocations during user text typing.
+- **`ThingDefSearchCache` / `SearchCandidateCacheCore` & `SearchCandidateFilterCore`**: Thread-safe `ConcurrentDictionary` candidate cache and single-pass $O(N)$ 3-bucket priority filter using thread-local pooled buckets.
+- **`FloatSubMenu`**: Thread-safe cached reflection bridge (`Lazy<Type>`, `Lazy<ConstructorInfo>`, `ConcurrentDictionary`) to the optional Float Sub-Menu compatibility mod.
 
 ---
 

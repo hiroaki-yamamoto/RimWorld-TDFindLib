@@ -5,7 +5,6 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using TD_Find_Lib;
 using Verse;
 
 namespace TD_Find_Lib.Tests

@@ -105,7 +105,7 @@ namespace TD_Find_Lib
 		}
 
 		/// <summary>
-		/// Tests <see cref="SearchTransferRegistry"/> registration and deregistration (ISP & DIP).
+		/// Tests <see cref="SearchTransferRegistry"/> registration and deregistration (ISP &amp; DIP).
 		/// </summary>
 		public static void TestSearchTransferRegistry()
 		{

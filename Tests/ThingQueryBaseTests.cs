@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using RimWorld;
-using TD_Find_Lib;
 using Verse;
 
 namespace TD_Find_Lib.Tests

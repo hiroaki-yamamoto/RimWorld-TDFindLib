@@ -1,14 +1,13 @@
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using TD_Find_Lib;
 using Verse;
 
 namespace TD_Find_Lib.Tests
 {
 	/// <summary>
 	/// Unit test suite verifying all concrete implementations of <see cref="IThingSourceProvider"/>.
-	/// Evaluates <see cref="IThingSourceProvider.TargetType"/> and <see cref="IThingSourceProvider.IsApplicable(SearchListType)"/>
+	/// Evaluates <see cref="ISourceProviderCore{TMap, TItem}.TargetType"/> and <see cref="ISourceProviderCore{TMap, TItem}.IsApplicable(SearchListType)"/>
 	/// across comprehensive bitwise flag combinations.
 	/// </summary>
 	[TestClass]
@@ -177,7 +176,7 @@ namespace TD_Find_Lib.Tests
 		}
 
 		/// <summary>
-		/// Verifies that <see cref="ThingSourceGatherUtility.AppendFiltered"/> safely returns when map or fogGrid is null in non-god mode.
+		/// Verifies that <see cref="ThingSourceGatherUtility.AppendFiltered(List{Thing}, List{Thing}, Map, bool, System.Predicate{Thing})"/> safely returns when map or fogGrid is null in non-god mode.
 		/// </summary>
 		[TestMethod]
 		public void ThingSourceGatherUtility_AppendFiltered_NullMapOrFogGrid_DoesNotThrow()

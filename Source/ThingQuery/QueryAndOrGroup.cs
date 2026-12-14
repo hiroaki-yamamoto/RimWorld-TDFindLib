@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
 using UnityEngine;
 using Verse;
 using RimWorld;
@@ -98,9 +97,29 @@ namespace TD_Find_Lib
 
 	public class ThingQueryInventory : ThingQueryAndOrGroup
 	{
+		private const int MaxPooledLists = 8;
+
+		[ThreadStatic]
+		private static Stack<List<Thing>> s_containedThingsPool;
+
 		protected bool holdingThis; // or what I'm holding
 
-		List<Thing> _containedThings = new();
+		private static List<Thing> RentContainedList()
+		{
+			Stack<List<Thing>> pool = s_containedThingsPool;
+			if (pool != null && pool.Count > 0)
+				return pool.Pop();
+			return new List<Thing>();
+		}
+
+		private static void ReturnContainedList(List<Thing> list)
+		{
+			list.Clear();
+			s_containedThingsPool ??= new Stack<List<Thing>>();
+			if (s_containedThingsPool.Count < MaxPooledLists)
+				s_containedThingsPool.Push(list);
+		}
+
 		public override bool AppliesDirectlyTo(Thing t)
 		{
 			if (holdingThis)
@@ -113,16 +132,24 @@ namespace TD_Find_Lib
 					parent = parent.ParentHolder;
 				}
 			}
-			else
+			else if (t is IThingHolder holder)
 			{
-				if (t is IThingHolder holder)
+				List<Thing> containedThings = RentContainedList();
+				try
 				{
-					// It wouldn't get this far it if were fogged so don't need to check that.
-					ContentsUtility.AllKnownThingsInside(holder, _containedThings);
+					// It wouldn't get this far if it were fogged so don't need to check that.
+					ContentsUtility.AllKnownThingsInside(holder, containedThings);
 
-					foreach (Thing containedThing in _containedThings)
-						if (base.AppliesDirectlyTo(containedThing))
+					int count = containedThings.Count;
+					for (int i = 0; i < count; i++)
+					{
+						if (base.AppliesDirectlyTo(containedThings[i]))
 							return true;
+					}
+				}
+				finally
+				{
+					ReturnContainedList(containedThings);
 				}
 			}
 			return false;

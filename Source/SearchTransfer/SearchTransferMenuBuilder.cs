@@ -19,6 +19,18 @@ namespace TD_Find_Lib
 		public static Func<string, Action, FloatMenuOption> OptionFactory { get; set; } =
 			(label, action) => new FloatMenuOption(label, action);
 
+		private static IEnumerable<ISearchProvider> GetProviders(ISearchTransferRegistry registry) =>
+			registry is SearchTransferRegistry concrete ? concrete.GetProvidersSnapshot() : registry.Providers;
+
+		private static IEnumerable<ISearchReceiver> GetReceivers(ISearchTransferRegistry registry) =>
+			registry is SearchTransferRegistry concrete ? concrete.GetReceiversSnapshot() : registry.Receivers;
+
+		private static IEnumerable<ISearchGroupReceiver> GetGroupReceivers(ISearchTransferRegistry registry) =>
+			registry is SearchTransferRegistry concrete ? concrete.GetGroupReceiversSnapshot() : registry.GroupReceivers;
+
+		private static IEnumerable<ISearchLibraryReceiver> GetLibraryReceivers(ISearchTransferRegistry registry) =>
+			registry is SearchTransferRegistry concrete ? concrete.GetLibraryReceiversSnapshot() : registry.LibraryReceivers;
+
 		/// <summary>
 		/// Builds the list of float menu options available for importing a single query search.
 		/// </summary>
@@ -30,7 +42,7 @@ namespace TD_Find_Lib
 		{
 			var activeRegistry = registry ?? SearchTransferRegistry.Instance;
 			var descriptors = TransferMenuPlanner.PlanImportSearchOptions<ISearchProvider, QuerySearch, SearchGroup>(
-				activeRegistry.Providers,
+				GetProviders(activeRegistry),
 				source,
 				Settings.FloatSubMenuInstalled,
 				p => ToTransferMethod(p.ProvideMethod()),
@@ -71,7 +83,7 @@ namespace TD_Find_Lib
 			List<FloatMenuOption> exportOptions = new();
 			var activeRegistry = registry ?? SearchTransferRegistry.Instance;
 
-			foreach (ISearchReceiver receiver in TransferMenuPlanner.FilterEndpoints(activeRegistry.Receivers, source, r => r.CanReceive()))
+			foreach (ISearchReceiver receiver in TransferMenuPlanner.FilterEndpoints(GetReceivers(activeRegistry), source, r => r.CanReceive()))
 			{
 				exportOptions.Add(Settings.FloatSubMenuInstalled && receiver is ISearchReceiverFloat receiverFloat
 					? FloatSubMenu.NewMenu(receiver.ReceiveName, receiverFloat.ReceiveFloat(search.Clone(receiver.CloneArgs)))
@@ -92,7 +104,7 @@ namespace TD_Find_Lib
 			List<FloatMenuOption> exportOptions = new();
 			var activeRegistry = registry ?? SearchTransferRegistry.Instance;
 
-			foreach (ISearchReceiver receiver in TransferMenuPlanner.FilterEndpoints(activeRegistry.Receivers, source, r => r.CanReceive()))
+			foreach (ISearchReceiver receiver in TransferMenuPlanner.FilterEndpoints(GetReceivers(activeRegistry), source, r => r.CanReceive()))
 			{
 				exportOptions.Add(OptionFactory(receiver.ReceiveName, () => receiver.Receive(holder.CloneAsSearch().Clone(receiver.CloneArgs))));
 			}
@@ -111,7 +123,7 @@ namespace TD_Find_Lib
 		{
 			var activeRegistry = registry ?? SearchTransferRegistry.Instance;
 			var descriptors = TransferMenuPlanner.PlanImportGroupOptions<ISearchProvider, SearchGroup>(
-				activeRegistry.Providers,
+				GetProviders(activeRegistry),
 				source,
 				Settings.FloatSubMenuInstalled,
 				p => ToTransferMethod(p.ProvideMethod()),
@@ -137,7 +149,7 @@ namespace TD_Find_Lib
 			List<FloatMenuOption> exportOptions = new();
 			var activeRegistry = registry ?? SearchTransferRegistry.Instance;
 
-			foreach (ISearchGroupReceiver receiver in TransferMenuPlanner.FilterEndpoints(activeRegistry.GroupReceivers, source, r => r.CanReceive()))
+			foreach (ISearchGroupReceiver receiver in TransferMenuPlanner.FilterEndpoints(GetGroupReceivers(activeRegistry), source, r => r.CanReceive()))
 			{
 				exportOptions.Add(Settings.FloatSubMenuInstalled && receiver is ISearchGroupReceiverFloat receiverFloat
 					? FloatSubMenu.NewMenu(receiver.ReceiveName, receiverFloat.ReceiveFloat(group.Clone(receiver.CloneArgs)))
@@ -158,7 +170,7 @@ namespace TD_Find_Lib
 		{
 			var activeRegistry = registry ?? SearchTransferRegistry.Instance;
 			var descriptors = TransferMenuPlanner.PlanImportLibraryOptions<ISearchProvider, SearchGroup>(
-				activeRegistry.Providers,
+				GetProviders(activeRegistry),
 				source,
 				p => ToTransferMethod(p.ProvideMethod()),
 				p => p.ProvideName,
@@ -179,7 +191,7 @@ namespace TD_Find_Lib
 			List<FloatMenuOption> exportOptions = new();
 			var activeRegistry = registry ?? SearchTransferRegistry.Instance;
 
-			foreach (ISearchLibraryReceiver receiver in TransferMenuPlanner.FilterEndpoints(activeRegistry.LibraryReceivers, source, r => r.CanReceive()))
+			foreach (ISearchLibraryReceiver receiver in TransferMenuPlanner.FilterEndpoints(GetLibraryReceivers(activeRegistry), source, r => r.CanReceive()))
 			{
 				exportOptions.Add(OptionFactory(receiver.ReceiveName,
 					() => receiver.Receive(

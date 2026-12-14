@@ -1,9 +1,5 @@
-﻿using System;
-using System.Collections;
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Linq;
-using System.Text;
-using System.Text.RegularExpressions;
 using Verse;
 using RimWorld;
 using UnityEngine;
@@ -77,9 +73,9 @@ namespace TD_Find_Lib
 			return false;
 		}
 
+		protected override bool HasCustom => true;
 		public override bool DrawCustom(Rect fullRect)
 		{
-			List<FloatMenuOption> options = new();
 			switch (sel)
 			{
 				case RacePropsQuery.Intelligence:
@@ -142,6 +138,7 @@ namespace TD_Find_Lib
 		}
 
 		public abstract int Max { get; }
+		protected override bool HasCustom => true;
 		public override bool DrawCustom(Rect fullRect)
 		{
 			//TODO: write 'IsNull' method to handle confusing extraOption == 1 but Sel == null
@@ -317,6 +314,7 @@ namespace TD_Find_Lib
 				return progressRange.Includes(progress);
 		}
 
+		protected override bool HasCustom => true;
 		public override bool DrawCustom(Rect fullRect)
 		{
 			if (sel == ProgressType.Milkable || sel == ProgressType.Shearable)
@@ -365,6 +363,7 @@ namespace TD_Find_Lib
 			return stepRange.Includes(training.GetSteps(sel));
 		}
 
+		protected override bool HasCustom => true;
 		public override bool DrawCustom(Rect fullRect)
 		{
 			if (sel == null) return false;

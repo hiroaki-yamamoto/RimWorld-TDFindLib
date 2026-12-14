@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using TD_Find_Lib;
 
 namespace TD_Find_Lib.Core.Tests
 {
@@ -218,6 +217,70 @@ namespace TD_Find_Lib.Core.Tests
 				Assert.AreEqual(12, items[0].Id);
 				Assert.AreEqual(20, items[1].Id);
 			});
+		}
+
+		[TestMethod]
+		public void QueryGroupEvaluator_Filter_SupportsNestedReentrantCalls()
+		{
+			List<MockQueryNode> innerQueries = new()
+			{
+				new MockQueryNode { Predicate = e => e.Id % 3 == 0 }
+			};
+
+			List<MockQueryNode> outerQueries = new()
+			{
+				new MockQueryNode
+				{
+					Predicate = e =>
+					{
+						List<MockEntity> nested = new()
+						{
+							new MockEntity { Id = e.Id },
+							new MockEntity { Id = e.Id + 1 }
+						};
+						QueryGroupEvaluator.Filter(innerQueries, ref nested, matchAllQueries: true, anyMin: 0);
+						return nested.Count > 0;
+					}
+				},
+				new MockQueryNode { Predicate = e => e.Id >= 5 }
+			};
+
+			List<MockEntity> items = new()
+			{
+				new MockEntity { Id = 2 },
+				new MockEntity { Id = 5 },
+				new MockEntity { Id = 6 },
+				new MockEntity { Id = 7 }
+			};
+
+			QueryGroupEvaluator.Filter(outerQueries, ref items, matchAllQueries: true, anyMin: 0);
+
+			Assert.AreEqual(2, items.Count);
+			Assert.AreEqual(5, items[0].Id); // nested contains 6 (divisible by 3)
+			Assert.AreEqual(6, items[1].Id); // nested contains 6 (divisible by 3)
+		}
+
+		[TestMethod]
+		public void QueryGroupEvaluator_Filter_RecoversScratchBuffersAfterException()
+		{
+			List<MockQueryNode> throwingQueries = new()
+			{
+				new MockQueryNode { Predicate = _ => throw new InvalidOperationException("Boom") }
+			};
+			List<MockEntity> firstBatch = new() { new MockEntity { Id = 1 } };
+
+			Assert.ThrowsExactly<InvalidOperationException>(() =>
+				QueryGroupEvaluator.Filter(throwingQueries, ref firstBatch, matchAllQueries: true, anyMin: 0));
+
+			List<MockQueryNode> healthyQueries = new()
+			{
+				new MockQueryNode { Predicate = e => e.Id == 42 }
+			};
+			List<MockEntity> secondBatch = new() { new MockEntity { Id = 1 }, new MockEntity { Id = 42 } };
+			QueryGroupEvaluator.Filter(healthyQueries, ref secondBatch, matchAllQueries: true, anyMin: 0);
+
+			Assert.AreEqual(1, secondBatch.Count);
+			Assert.AreEqual(42, secondBatch[0].Id);
 		}
 	}
 }

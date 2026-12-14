@@ -1,24 +1,27 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using Verse;
 
 namespace TD_Find_Lib
 {
+	/// <summary>
+	/// Thread-safe cached enum localization helpers.
+	/// </summary>
 	public static class TranslateEnumEx
 	{
-		private static readonly Dictionary<object, string> _enumStringCache = new();
+		private static readonly ConcurrentDictionary<object, string> s_enumStringCache = new();
+		private static readonly string[] s_flagSeparator = { ", " };
 
 		public static string TranslateEnum(this object e) =>
-			TranslateEnum(e as Enum);
+			e is Enum enumValue ? TranslateEnum(enumValue) : e?.ToString() ?? string.Empty;
 
 		public static string TranslateEnum<TEnum>(this TEnum e) where TEnum : Enum
 		{
-			if (_enumStringCache.TryGetValue(e, out string tr))
-				return tr;
+			if (e == null)
+				return string.Empty;
 
-			string translated = DoTranslateEnum(e);
-			_enumStringCache[e] = translated;
-			return translated;
+			return s_enumStringCache.GetOrAdd(e, DoTranslateEnum);
 		}
 
 		private static string DoTranslateEnum(object e)
@@ -26,7 +29,7 @@ namespace TD_Find_Lib
 			string type = e.GetType().Name;
 			string name = e.ToString();
 			List<string> flagNames = new();
-			foreach (string flagName in name.Split(new string[] { ", " }, StringSplitOptions.None))
+			foreach (string flagName in name.Split(s_flagSeparator, StringSplitOptions.None))
 			{
 				string key = $"TD.{type}.{flagName}";//notranslate
 
@@ -53,27 +56,20 @@ namespace TD_Find_Lib
 		}
 	}
 
-
+	/// <summary>
+	/// Thread-safe cached <see cref="Def"/> label fallback helpers.
+	/// </summary>
 	public static class LabelByDefName
 	{
-		private static readonly Dictionary<Def, string> _defLabelCache = new();
+		private static readonly ConcurrentDictionary<Def, string> s_defLabelCache = new();
 
 		//Don't use GetLabel if you're sure the def has labels. Then just LabelCap.
 		public static string GetLabel(this Def def)
 		{
-			try
-			{
-				if (_defLabelCache.TryGetValue(def, out string tr))
-					return tr;
-			}
-			catch (ArgumentNullException)
-			{
+			if (def == null)
 				return "???Null def???";
-			}
 
-			string translated = DoGetLabel(def);
-			_defLabelCache[def] = translated;
-			return translated;
+			return s_defLabelCache.GetOrAdd(def, DoGetLabel);
 		}
 
 		private static string DoGetLabel(Def def)

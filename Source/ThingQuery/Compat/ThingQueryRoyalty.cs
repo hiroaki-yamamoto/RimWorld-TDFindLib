@@ -1,8 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using TD_Find_Lib;
 using Verse;
 using RimWorld;
@@ -101,6 +99,7 @@ namespace TDFindLib_Royalty
 
 			return false;
 		}
+		protected override bool HasCustom => true;
 		public override bool DrawCustom(Rect fullRect)
 		{
 			Rect buttonRect = fullRect.RightHalfClamped(row.FinalX);
@@ -148,11 +147,15 @@ namespace TDFindLib_Royalty
 			Pawn pawn = thing as Pawn;
 			if (pawn == null || pawn.royalty == null) return false;
 
-			if(extraOption == 1)
+			if (extraOption == 1)
 			{
-				foreach (UnmetRequirementType type in Enum.GetValues(typeof(UnmetRequirementType)))
-					if (UnmetRequirement(pawn, type))
+				UnmetRequirementType[] allTypes = EnumEx2<UnmetRequirementType>.Arr;
+				for (int i = 0; i < allTypes.Length; i++)
+				{
+					if (UnmetRequirement(pawn, allTypes[i]))
 						return true;
+				}
+				return false;
 			}
 
 			return UnmetRequirement(pawn, sel);
@@ -285,6 +288,7 @@ namespace TDFindLib_Royalty
 
 			return favorRange.Includes(pawn.royalty.GetFavor(sel));
 		}
+		protected override bool HasCustom => true;
 		public override bool DrawCustom(Rect fullRect)
 		{
 			return TDWidgets.IntRangeUB(fullRect.RightHalfClamped(row.FinalX), id, ref favorRange);
@@ -370,6 +374,7 @@ namespace TDFindLib_Royalty
 			return pawn.royalty.GetPermit(sel, faction) is FactionPermit p && Applies(p);
 		}
 
+		protected override bool HasCustom => true;
 		public override bool DrawCustom(Rect fullRect)
 		{
 			if(row.ButtonText(faction?.Name ?? "TD.AnyOption".Translate()))

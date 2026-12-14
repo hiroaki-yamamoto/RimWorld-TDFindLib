@@ -74,14 +74,45 @@ namespace TD_Find_Lib
 	{
 		private static class ScratchBuffers<TQuery, TItem>
 		{
-			[ThreadStatic]
-			private static List<TQuery> s_enabledQueries;
+			private const int MaxPooledBuffers = 8;
 
 			[ThreadStatic]
-			private static List<TItem> s_filteredItems;
+			private static Stack<List<TQuery>> s_enabledQueriesPool;
 
-			public static List<TQuery> GetEnabledQueries() => s_enabledQueries ??= new List<TQuery>();
-			public static List<TItem> GetFilteredItems() => s_filteredItems ??= new List<TItem>();
+			[ThreadStatic]
+			private static Stack<List<TItem>> s_filteredItemsPool;
+
+			public static List<TQuery> RentEnabledQueries()
+			{
+				Stack<List<TQuery>> pool = s_enabledQueriesPool;
+				if (pool != null && pool.Count > 0)
+					return pool.Pop();
+				return new List<TQuery>();
+			}
+
+			public static void ReturnEnabledQueries(List<TQuery> list)
+			{
+				list.Clear();
+				s_enabledQueriesPool ??= new Stack<List<TQuery>>();
+				if (s_enabledQueriesPool.Count < MaxPooledBuffers)
+					s_enabledQueriesPool.Push(list);
+			}
+
+			public static List<TItem> RentFilteredItems()
+			{
+				Stack<List<TItem>> pool = s_filteredItemsPool;
+				if (pool != null && pool.Count > 0)
+					return pool.Pop();
+				return new List<TItem>();
+			}
+
+			public static void ReturnFilteredItems(List<TItem> list)
+			{
+				list.Clear();
+				s_filteredItemsPool ??= new Stack<List<TItem>>();
+				if (s_filteredItemsPool.Count < MaxPooledBuffers)
+					s_filteredItemsPool.Push(list);
+			}
 		}
 
 		/// <summary>
@@ -132,10 +163,11 @@ namespace TD_Find_Lib
 		}
 
 		/// <summary>
-		/// Filters <paramref name="items"/> in-place/via thread-local buffer swap against <paramref name="queries"/>.
+		/// Filters <paramref name="items"/> in-place/via thread-local pooled buffer swap against <paramref name="queries"/>.
 		/// </summary>
 		/// <remarks>
-		/// Thread-safe via <see cref="ThreadStaticAttribute"/> reusable buffers with O(1) amortized auxiliary allocations.
+		/// Thread-safe and re-entrant via <see cref="ThreadStaticAttribute"/> pooled buffers with O(1) amortized auxiliary allocations.
+		/// Guarantees scratch buffers are cleared and returned even if a query throws.
 		/// </remarks>
 		public static void Filter<TQuery, TItem>(
 			IList<TQuery> queries,
@@ -147,72 +179,75 @@ namespace TD_Find_Lib
 			if (items == null || items.Count == 0)
 				return;
 
-			List<TQuery> enabledQueries = ScratchBuffers<TQuery, TItem>.GetEnabledQueries();
-			List<TItem> filtered = ScratchBuffers<TQuery, TItem>.GetFilteredItems();
+			List<TQuery> enabledQueries = ScratchBuffers<TQuery, TItem>.RentEnabledQueries();
+			List<TItem> filtered = ScratchBuffers<TQuery, TItem>.RentFilteredItems();
 
-			enabledQueries.Clear();
-			int queryCount = queries?.Count ?? 0;
-			for (int i = 0; i < queryCount; i++)
+			try
 			{
-				TQuery q = queries[i];
-				if (q != null && q.Enabled)
-					enabledQueries.Add(q);
-			}
-
-			int enabledCount = enabledQueries.Count;
-			if (enabledCount == 0)
-			{
-				// In ALL mode, zero active constraints passes all items; in ANY mode, nothing matches.
-				if (!matchAllQueries)
-					items.Clear();
-				enabledQueries.Clear();
-				return;
-			}
-
-			if (matchAllQueries)
-			{
-				for (int i = 0; i < enabledCount; i++)
+				int queryCount = queries?.Count ?? 0;
+				for (int i = 0; i < queryCount; i++)
 				{
-					QueryFilterEvaluator.Apply(enabledQueries[i], items, filtered);
-					(items, filtered) = (filtered, items);
-
-					// Early exit once intermediate candidate list becomes empty
-					if (items.Count == 0)
-						break;
+					TQuery q = queries[i];
+					if (q != null && q.Enabled)
+						enabledQueries.Add(q);
 				}
-			}
-			else
-			{
-				filtered.Clear();
-				int target = anyMin <= 0 ? 1 : anyMin;
-				int itemCount = items.Count;
 
-				for (int i = 0; i < itemCount; i++)
+				int enabledCount = enabledQueries.Count;
+				if (enabledCount == 0)
 				{
-					TItem item = items[i];
-					int matchCount = 0;
+					// In ALL mode, zero active constraints passes all items; in ANY mode, nothing matches.
+					if (!matchAllQueries)
+						items.Clear();
+					return;
+				}
 
-					for (int j = 0; j < enabledCount; j++)
+				if (matchAllQueries)
+				{
+					for (int i = 0; i < enabledCount; i++)
 					{
-						if (enabledQueries[j].AppliesTo(item))
-						{
-							if (++matchCount == target)
-							{
-								filtered.Add(item);
-								break;
-							}
-						}
+						QueryFilterEvaluator.Apply(enabledQueries[i], items, filtered);
+						(items, filtered) = (filtered, items);
 
-						if (matchCount + (enabledCount - 1 - j) < target)
+						// Early exit once intermediate candidate list becomes empty
+						if (items.Count == 0)
 							break;
 					}
 				}
+				else
+				{
+					filtered.Clear();
+					int target = anyMin <= 0 ? 1 : anyMin;
+					int itemCount = items.Count;
 
-				(items, filtered) = (filtered, items);
+					for (int i = 0; i < itemCount; i++)
+					{
+						TItem item = items[i];
+						int matchCount = 0;
+
+						for (int j = 0; j < enabledCount; j++)
+						{
+							if (enabledQueries[j].AppliesTo(item))
+							{
+								if (++matchCount == target)
+								{
+									filtered.Add(item);
+									break;
+								}
+							}
+
+							if (matchCount + (enabledCount - 1 - j) < target)
+								break;
+						}
+					}
+
+					(items, filtered) = (filtered, items);
+				}
 			}
-
-			enabledQueries.Clear();
-			filtered.Clear();
+			finally
+			{
+				ScratchBuffers<TQuery, TItem>.ReturnEnabledQueries(enabledQueries);
+				ScratchBuffers<TQuery, TItem>.ReturnFilteredItems(filtered);
+			}
 		}
 
 		/// <summary>

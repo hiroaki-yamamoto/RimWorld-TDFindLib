@@ -182,7 +182,7 @@ namespace TD_Find_Lib
 			for (int i = 0; i < ingredients.Count; i++)
 			{
 				TKey ingredient = ingredients[i];
-				if (ingredient != null && categoryResolver(ingredient) == categoryKey)
+				if (ingredient != null && string.Equals(categoryResolver(ingredient), categoryKey, StringComparison.Ordinal))
 					return true;
 			}
 			return false;

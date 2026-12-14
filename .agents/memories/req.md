@@ -24,13 +24,17 @@ The system serves two primary goals:
 
 ## 2. Target Environment & Dependencies
 
-### 2.1 Supported RimWorld Versions & Build Toolchain
+### 2.1 Supported RimWorld Versions, Solution Layout & Build Toolchain
 - **Supported Game Versions** (`About/About.xml`, `1.4`–`1.7` folders): `1.4`, `1.5`, `1.6`, `1.7`.
-- **Current Build Configuration** (`Source/TD_Find_Lib.csproj`):
-  - Target Framework: `net10.0` (`LangVersion: latest`, `Version: 1.7`)
-  - RimWorld Reference: `Krafs.Rimworld.Ref` (`1.7.5028`)
-  - Assembly Publicizing: `Krafs.Publicizer` (`2.3.2`) for `Assembly-CSharp`
-  - Patching Library: `Lib.Harmony` (`2.4.3`, `ExcludeAssets="runtime"`)
+- **Multi-Project Solution Layout** (`TD Find Lib.slnx`):
+  - `Core/TD_Find_Lib.Core.csproj` (`TD_Find_Lib.Core.dll`): Pure `net10.0` library with zero RimWorld/Unity dependencies, containing reusable domain logic (`EnumEx`, `LinqEx`, `StringFormattingUtility`, `EnumMaskFilterCore<T>`, `SetMaskFilterCore<T>`, `RectBounds`, `RectLayoutMath`, `UnboundedIntRange`, `UnboundedFloatRange`, `FoodIngredientAnalyzer`, `IQueryFilterNode<T>`, `QueryFilterEvaluator`, `QueryGroupEvaluator`, `SearchCandidateEntry`, `SearchCandidateCacheCore`, `SearchCandidateFilterCore`, `SearchListType`, `SearchMapType`, `SearchScopeRules`, `SearchParametersCore<TMap>`, `SearchExecutionUtility`, `ThingSourcePolicies`, `ISourceProviderCore`, `SourceDispatcherCore`, `GatherFilterCore`, `IConfirmationDialogService`, `SearchGroupOperations`, `SearchTransferSourceMatcher`, `TransferMenuOptionDescriptor`, `TransferMenuPlanner`, `ISearchEndpoint`, `TransferMethod`, `TransferRegistryCore`, `XmlStringValidator`).
+  - `Source/TD_Find_Lib.csproj` (`TD_Find_Lib.dll`): RimWorld/Unity adapter, query catalog, UI windows/widgets, and Harmony patches referencing `Core/TD_Find_Lib.Core.csproj`. Exposes `[assembly: TypeForwardedTo(...)]` declarations in `Source/Properties/TypeForwarding.cs` to preserve binary compatibility for external mods compiled against earlier versions of `TD_Find_Lib.dll`.
+    - Target Framework: `net10.0` (`LangVersion: latest`, `Version: 1.7`)
+    - RimWorld Reference: `Krafs.Rimworld.Ref` (`1.7.5028`)
+    - Assembly Publicizing: `Krafs.Publicizer` (`2.3.2`) for `Assembly-CSharp`
+    - Patching Library: `Lib.Harmony` (`2.4.3`, `ExcludeAssets="runtime"`)
+  - `Tests.Core/TD_Find_Lib.Core.Tests.csproj`: Standalone `MSTest` (`net10.0`) suite testing `TD_Find_Lib.Core` and `RimWorldAssemblyLocator` without requiring RimWorld installation (executed automatically in CI via `.github/workflows/ci.yml` on both `ubuntu-latest` and `windows-latest`).
+  - `Tests/TD_Find_Lib.Tests.csproj`: RimWorld-integrated headless `MSTest` (`net10.0`) suite testing `TD_Find_Lib` against RimWorld assemblies.
 
 ### 2.2 External Dependencies & Load Order
 - **Required Dependency** (`About/About.xml`):
@@ -50,12 +54,12 @@ The system serves two primary goals:
   The search engine shall support bitwise-combinable candidate list flags:
   - Normal scopes: `Selectable` (`1`), `Everyone` (`2`), `Items` (`4`), `Buildings` (`8`), `Plants` (`0x10`), `Natural` (`0x20`), `Junk` (`0x40`), `All` (`0x80`), `Inventory` (`0x100`).
   - DevMode-only scopes: `Haulables` (`0x200`), `Mergables` (`0x400`), `FilthInHomeArea` (`0x800`).
-- **FR-1.2 Flag Conflict Normalization (`QuerySearch.FixListType`)**:
+- **FR-1.2 Flag Conflict Normalization (`SearchScopeRules.FixListType`, `QuerySearch`)**:
   - Selecting `All` or `Selectable` shall clear individual category flags (`Everyone`, `Items`, `Buildings`, `Plants`, `Natural`, `Junk`).
   - Selecting `All` shall clear `Selectable`.
   - If `listType` becomes `0`, it shall default back to `Selectable`.
-- **FR-1.3 Extensible Source Dispatch (`ThingSourceDispatcher`, `IThingSourceProvider`)**:
-  Candidate collection shall be delegated to registered `IThingSourceProvider` instances, supporting runtime `RegisterProvider` / `UnregisterProvider`. Default providers shall cover:
+- **FR-1.3 Extensible Source Dispatch (`ThingSourceDispatcher`, `SourceDispatcherCore`, `IThingSourceProvider`, `ThingSourcePolicies`)**:
+  Candidate collection shall be delegated to registered `IThingSourceProvider` instances using lock-free copy-on-write dispatch (`SourceDispatcherCore`), supporting thread-safe runtime `RegisterProvider` / `UnregisterProvider`. Applicability policies are centralized in `ThingSourcePolicies`. Default providers shall cover:
   - `AllThingsSourceProvider` (`All` / `Selectable`)
   - `PawnSourceProvider` (`Everyone`)
   - `BuildingSourceProvider` (`Buildings`, excluding `Filth_RubbleRock` leaving buildings)
@@ -64,9 +68,10 @@ The system serves two primary goals:
   - `NaturalSourceProvider` (`Natural`, `filthLeaving == ThingDefOf.Filth_RubbleRock`)
   - `InventorySourceProvider` (`Inventory`, `All`, or `Selectable` via `ThingRequestGroup.ThingHolder`, excluding `Corpse` and `MinifiedThing` parent holders to avoid duplicate container entries)
   - `SpecialListSourceProvider` (`Haulables`, `Mergables`, `FilthInHomeArea`)
-- **FR-1.4 Fog-of-War & Container Privacy (`ThingSourceGatherUtility`, `ContentsUtility`)**:
+- **FR-1.4 Fog-of-War & Container Privacy (`ThingSourceGatherUtility`, `GatherFilterCore`, `ContentsUtility`)**:
   - When `DebugSettings.godMode` is `false`, fogged map things (`t.Position.Fogged(map)`), `TradeShip` objects, and unknown container contents (e.g., unopened `Building_Casket` where `!contentsKnown`) shall be excluded from candidates and "available in game" option scans.
   - When `DebugSettings.godMode` is `true`, fog and container-knowledge checks shall be bypassed, and search results shall record `result.godMode = true`.
+  - `ContentsUtility` shall use thread-local re-entrant pooled lists with `try`/`finally` cleanup to ensure thread safety and prevent stale object retention.
 
 ### FR-2: Map Targeting & Reference Lifecycle
 - **FR-2.1 Map Selection Modes (`SearchMapType`)**:
@@ -78,51 +83,55 @@ The system serves two primary goals:
 - **FR-2.4 Three-Tier Serialization & Reference Resolution (`ThingQueryWithOption<T>`)**:
   - Primitive/raw option values shall serialize directly via RimWorld `Scribe`.
   - `Def` references (`UsesResolveName`) shall serialize by `refName` (`selName`) and resolve at `LoadSaveMode.ResolvingCrossRefs` using `GenDefDatabase.GetDefSilentFail` so missing-mod searches do not crash load.
-  - Map/world `ILoadReferenceable` references (`UsesResolveRef`, e.g., areas, zones, factions) shall serialize by `refName` and resolve dynamically per map via `BindToMap` / `DoResolveRef(map)`.
+  - Map/world `ILoadReferenceable` references (`UsesResolveRef`, e.g., areas, zones, factions) shall serialize by `refName` and resolve dynamically per map via `BindToMap` / `DoResolveRef(map)`. When `map` is `null`, `DoResolveRef` shall record `RefError(null)` and return immediately without invoking `ResolveRef(null)`.
   - Unresolved names/references shall set `selectionError` / `selectionErrorCurMap`, render a red error box + tooltip in the UI, disable the failing filter on that map, and warn the user at most once per error (`refErrorOnAnyMap`).
 
 ### FR-3: Query Hierarchy, Filter Logic & Catalog
-- **FR-3.1 Composite Evaluation (`QueryHolder`, `HeldQueries`, `ThingQueryAndOrGroup`)**:
-  - Holders and groups shall support three matching modes:
+- **FR-3.1 Composite Evaluation (`QueryHolder`, `HeldQueries`, `QueryGroupEvaluator`, `ThingQueryAndOrGroup`)**:
+  - Holders and groups shall delegate composite evaluation to `QueryGroupEvaluator` (`TD_Find_Lib.Core`) and support three matching modes:
     - **ALL (`matchAllQueries = true`)**: Every enabled child query must match.
     - **ANY (`matchAllQueries = false, anyMin <= 0`)**: At least 1 enabled child query must match.
     - **Any X of (`matchAllQueries = false, anyMin >= 1`)**: At least `anyMin` enabled child queries must match.
-  - Each `ThingQuery` shall support an `enabled` toggle (temporarily bypass without deleting) and an `include` toggle (`true` = Include, `false` = Exclude / `NOT`).
-- **FR-3.2 Inner-Thing Unpacking (`ThingQuery.AppliesTo`, `GetInnerThingUtility`)**:
-  Evaluating a `ThingQuery` against a `Thing` shall test `AppliesDirectlyTo(thing)` and, if false, also test `thing.GetInnerThing()` (unwrapping `MinifiedThing.InnerThing` and `Corpse.InnerPawn`) before applying the `include` negation flag.
+  - Each `ThingQuery` implements `IQueryFilterNode<Thing>` and supports an `enabled` toggle (temporarily bypass without deleting) and an `include` toggle (`true` = Include, `false` = Exclude / `NOT`).
+- **FR-3.2 Inner-Thing Unpacking (`ThingQuery.AppliesTo`, `QueryFilterEvaluator`, `GetInnerThingUtility`)**:
+  Evaluating a `ThingQuery` against a `Thing` shall delegate to `QueryFilterEvaluator.AppliesTo`, testing `AppliesDirectlyTo(thing)` and, if false, also testing `thing.GetInnerThing()` (unwrapping `MinifiedThing.InnerThing` and `Corpse.InnerPawn`) before applying the `include` negation flag.
 - **FR-3.3 XML-Driven Query Registry & Mod Extensibility (`ThingQueryMaker`, `ThingQuerySelectableDef`)**:
-  - Queries and categories shall be defined in XML via `ThingQueryDef`, `ThingQueryCategoryDef`, and `ThingQueryPreselectDef` (pre-configured defaults applied via reflection).
+  - Queries and categories shall be defined in XML via `ThingQueryDef`, `ThingQueryCategoryDef`, and `ThingQueryPreselectDef`.
+  - `ThingQueryMaker.MakeQuery(ThingQueryDef)` shall instantiate all built-in `ThingQuery` subclasses without reflection via a static factory dictionary (`s_builtInFactories`), falling back to `Activator.CreateInstance` only for unknown third-party modded query types.
+  - `ThingQueryMaker.MakeQuery(ThingQueryPreselectDef)` shall first apply default values without reflection via `ThingQuery.TryApplyDefaultValue(key, value)` (e.g., `ThingQueryStat` handling `sel` and `valueRange` directly), falling back to a thread-safely cached reflection setter only for unhandled third-party keys.
+  - `ThingQueryDropDown<T>` shall detect inline custom drawers via the virtual `HasCustom` property (overridden by subclasses implementing `DrawCustom`) rather than reflection-based assembly scanning.
   - Queries with `obsolete = true` shall be hidden from selection menus while remaining loadable for backward compatibility.
   - Queries with `devOnly = true` shall be visible only when `DebugSettings.godMode` is active.
-  - Queries from external mods or tagged with `mod` (excluding official expansions) shall be tracked in `moddedQueries`, grouped into `Category_Mod` (alongside `Query_Mod`), and optionally inserted into `insertCategory` / `insertCategories`.
+  - Queries from external mods or tagged with `mod` (excluding official expansions) shall be tracked in `moddedQueries` (with $O(1)$ lookup via `moddedQueriesSet`), grouped into `Category_Mod` (alongside `Query_Mod`), and optionally inserted into `insertCategory` / `insertCategories`.
 - **FR-3.4 Core Query Catalog (`1.7/Defs/ThingQueries.xml` & `Source/ThingQuery/Queries/`)**:
   The mod shall provide built-in query implementations across the following functional groups:
-  - **General & Physical**: Name substring (`ThingQueryName`), specific `ThingDef` (`ThingQueryThingDef`), general category (`ThingQueryCategory`), stat range (`ThingQueryStat`), health % (`ThingQueryHP`), stuff/material (`ThingQueryStuff`), quality (`ThingQueryQuality`), forbidden (`ThingQueryForbidden`), reservation (`ThingQueryReserved`), art (`ThingQueryArt`), salvageable/accessible parts (`ThingQueryAccessible`), onscreen visibility (`ThingQueryOnScreen`), mod origin (`ThingQueryModded`), filter grouping (`ThingQueryAndOrGroup`), alerts (`ThingQueryAlert`, if defined).
+  - **General & Physical**: Name substring (`ThingQueryName`), specific `ThingDef` (`ThingQueryThingDef`), general category (`ThingQueryCategory`), stat range (`ThingQueryStat`), health % (`ThingQueryHP`), stuff/material (`ThingQueryStuff`), quality (`ThingQueryQuality`), forbidden (`ThingQueryForbidden`), reservation (`ThingQueryReserved`), art (`ThingQueryArt`), salvageable/accessible parts (`ThingQueryAccessible`), onscreen visibility (`ThingQueryOnScreen`), mod origin (`ThingQueryModded`), filter grouping (`ThingQueryAndOrGroup`).
   - **Pawn Details**: Basic properties (`ThingQueryBasicProperty`), dying countdown (`ThingQueryDying`), skills & passion (`ThingQuerySkill`), traits (`ThingQueryTrait`), thoughts (`ThingQueryThought`), needs (`ThingQueryNeed`), health/hediffs (`ThingQueryHealth`), capacities (`ThingQueryCapacity`), incapable work tags (`ThingQueryIncapable`), temperature & comfort (`ThingQueryTemp`, `ThingQueryComfyTemp`), area restriction (`ThingQueryRestricted`), gear/equipment/carried (`ThingQueryEquipment`), inventory container/contained (`ThingQueryInventory`), abilities (`ThingQueryAbility`), drafted (`ThingQueryDrafted`), current job (`ThingQueryJob`), schedule (`ThingQuerySchedule`), inspiration (`ThingQueryInspiration`), guest/prisoner/quest (`ThingQueryGuestStatus`, `ThingQueryPrisoner`, `ThingQueryQuest`), work types (`ThingQueryWork`), apparel/food/drug policies & allowed items (`ThingQueryOutfit`, `ThingQueryFoodRestriction`, `ThingQueryDrugPolicy`, `ThingQueryOutfitThing`, `ThingQueryFoodRestrictionThing`, `ThingQueryDrugPolicyThing`, `ThingQueryKeepInInventoryThing`), age/developmental stage/gender/relations/records/missing body parts.
   - **Animal Details**: Race properties (`ThingQueryRaceProps`), meat/leather/eggs/milk/wool yield (`ThingQueryMeat`, `ThingQueryLeather`, `ThingQueryEgg`, `ThingQueryMilk`, `ThingQueryWool`), product progress (`ThingQueryProductProgress`), training (`ThingQueryTrained`), bonded (`ThingQueryBonded`).
-  - **Items, Buildings & Plants**: Item/building categories, special filter, food ingredient (`ThingQueryFoodIngredient`), apparel layer/coverage (`ThingQueryApparelLayer`, `ThingQueryApparelCoverage`), mineable (`ThingQueryMineableDef`), door status (`ThingQueryDoorOpen`), crop/harvest/growth/freshness/rot time/blight/cold death queries, designations (`ThingQueryDesignation`, `ThingQueryCanDesignate`).
+  - **Items, Buildings & Plants**: Item/building categories, special filter, food ingredient (`ThingQueryFoodIngredient`, backed by `FoodIngredientAnalyzer` in `Core`), apparel layer/coverage (`ThingQueryApparelLayer`, `ThingQueryApparelCoverage`), mineable (`ThingQueryMineableDef`), door status (`ThingQueryDoorOpen`), crop/harvest/growth/freshness/rot time/blight/cold death queries, designations (`ThingQueryDesignation`, `ThingQueryCanDesignate`).
   - **Location**: Area (`ThingQueryArea`), zone (`ThingQueryZone`), deterioration (`ThingQueryDeterioration`), nearby grid search (`ThingQueryNearby`, radius slider capped at `max: 10`).
-  - **Advanced Reflection (`ThingQueryCustom`)**: Dynamic navigation of C# fields, properties, extension methods, `ThingComp`s, and subclasses on `Thing` with typed comparers (`Bool`, `Int`, `Float`, `Enum`, `String`, `Def`, `Null`/`NotNull`).
+  - **Advanced Reflection (`ThingQueryCustom`)**: Dynamic navigation of C# fields, properties, extension methods, `ThingComp`s, and subclasses on `Thing` with typed comparers (`Bool`, `Int`, `Float`, `Enum`, `String`, `Def`, `Null`/`NotNull`). `FieldData` cloning uses non-reflection `CreateCloneInstance()` overrides and caches accessors, field options, and assembly mod names in thread-safe `ConcurrentDictionary` stores.
   - **Dev/Cheat Queries**: `ThingQuerySelectable`, `ThingQueryClassType`, `ThingQueryDrawerType`, `ThingQueryFogged`.
 - **FR-3.5 Expansion Query Classes (`Source/ThingQuery/Compat/`)**:
-  The assembly includes `[IgnoreMissing]` query classes for **Royalty**, **Ideology**, **Biotech**, and **Odyssey** (e.g., royal titles, honor, psyfocus, permits, ideology/memes/precepts/styles/Gauranlen, mechanitor bandwidth/overseer/weight class/xenotypes/genes, unique weapons, gravship pilot console fuel/capacity/cooldown), along with `ExpansionHider` startup hooks that mark defs targeting inactive expansions as `devOnly = true`.
+  The assembly includes `[IgnoreMissing]` query classes for **Royalty**, **Ideology**, **Biotech**, and **Odyssey** (e.g., royal titles, title range, unmet requirements, honor, psyfocus, entropy value, permits/points, ideology/memes/precepts/roles/styles/weapon classes/venerated animals/Gauranlen, mechanitor bandwidth/overseer/weight class/cost/work mode/feral/xenotypes/genes, unique weapons, gravship pilot console fuel/capacity/cooldown), along with `ExpansionHider` startup hooks that mark defs targeting inactive expansions as `devOnly = true`.
 - **FR-3.6 Unbounded Ranges & Dual-Mask Filters**:
-  - `IntRangeUB` and `FloatRangeUB` shall treat selected values equal to `absRange.min` or `absRange.max` as unbounded ("or lower" / "or higher").
-  - `MaskFilterEnum<T>` and `MaskFilterDef<T>` shall evaluate both required (`mustHave`) and prohibited (`cantHave`) criteria simultaneously.
+  - `IntRangeUB` and `FloatRangeUB` (delegating to `UnboundedIntRange` and `UnboundedFloatRange` in `Core`) shall treat selected values equal to `absRange.min` or `absRange.max` as unbounded ("or lower" / "or higher").
+  - `MaskFilterEnum<T>` and `MaskFilterDef<T>` (delegating to `EnumMaskFilterCore<T>` and `SetMaskFilterCore<T>` in `Core`) shall evaluate both required (`mustHave`) and prohibited (`cantHave`) criteria simultaneously and implement reflection-free `Clone()`.
 
 ### FR-4: Search Execution, Sorting & Periodic Refresh
-- **FR-4.1 Throttled Execution (`QuerySearch.RemakeList`)**:
+- **FR-4.1 Throttled, Thread-Safe Execution (`QuerySearch.RemakeList`, `SearchExecutionUtility`)**:
   - Inactive searches (`active == false`) shall not execute.
-  - When `oncePerTick` is `true`, `RemakeList` shall run at most once per `TicksGame` unless `changedSinceRemake` is `true`.
+  - When `oncePerTick` is `true`, `RemakeList` shall delegate tick throttling to `SearchExecutionUtility.ShouldExecuteThisTick` and run at most once per `TicksGame` unless `changedSinceRemake` is `true`.
+  - Execution shall be guarded by an instance lock (`_remakeLock`) and gather/filter directly into per-map result lists without redundant list copies.
   - Exceptions during search execution shall be caught and logged via `Verse.Log.Error` without crashing the game loop.
-- **FR-4.2 Deterministic Result Ordering (`QuerySearch.DefaultThingComparison`)**:
+- **FR-4.2 Deterministic Result Ordering (`QuerySearch.DefaultThingComparison`, `SearchExecutionUtility.CompareThingSortKeys`)**:
   Per-map results shall be sorted deterministically by:
   1. `def.shortHash` (ascending)
   2. `Stuff?.shortHash ?? 0` (ascending)
   3. Map cell key `Position.x + Position.z * 1000` (ascending)
   And `result.allThingsCount` shall equal the sum of `stackCount` across `result.allThings`.
 - **FR-4.3 Periodic GameComponent Refresh (`TDFindLibGameComp`)**:
-  - Registered `RefreshQuerySearch` entries shall invoke `RemakeList()` whenever `Find.TickManager.TicksGame % period == 0`.
+  - Registered `RefreshQuerySearch` entries shall invoke `RemakeList()` whenever `refreshSearch.period > 0 && Find.TickManager.TicksGame % refreshSearch.period == 0`, iterating over a thread-safe snapshot of `searchRefreshers` protected by `_refreshersLock`.
   - Entries flagged `permanent = true` shall persist in the save file (`ExposeData`).
 
 ### FR-5: Persistence, Library Management & Search Transfer
@@ -130,20 +139,20 @@ The system serves two primary goals:
   - Persist `onlyAvailable`, `warnedCustom`, `warnedExtension`, `warnedListing`, `firstUse`, `warnedModdedFilterLibrary`, `QueryCustomSetup`, and `searchGroups` (`LookMode.Deep`).
   - Maintain at least one default `SearchGroup` via `SanityCheck()`.
   - On `firstUse == true` during `ModStartup`, import cloned sample groups from `About/DefaultSearches.xml` (`DefaultSearches.CopyLibrary`), set `firstUse = false`, and write settings.
-  - Warn the user once (`warnedModdedFilterLibrary`) if saving library searches containing `ThingQueryMaker.moddedQueries`.
-- **FR-5.2 XML String Serialization (`ScribeXmlFromString`)**:
-  Serialize and deserialize single `IExposable` objects and `List<T>` collections to/from XML strings, including format validation (`IsValid<T>`, `IsValidList<T>`).
-- **FR-5.3 Segregated Transfer Registry (`SearchTransferRegistry`, `SearchTransfer`)**:
-  Support registration/deregistration of endpoints implementing `ISingleSearchProvider`, `IGroupSearchProvider`, `ILibrarySearchProvider`, `ISearchProvider`, `ISearchReceiver`, `ISearchGroupReceiver`, `ISearchLibraryReceiver`, and float-menu variants (`ISearchReceiverFloat`, `ISearchGroupReceiverFloat`).
+  - Warn the user once (`warnedModdedFilterLibrary`) if saving library searches containing `ThingQueryMaker.moddedQueriesSet`.
+- **FR-5.2 XML String Serialization (`ScribeXmlFromString`, `XmlStringValidator`)**:
+  Serialize and deserialize single `IExposable` objects and `List<T>` collections to/from XML strings under an exclusive lock (`s_scribeLock`), delegating format validation (`IsValid<T>`, `IsValidList<T>`) to allocation-free `XmlStringValidator` in `Core`.
+- **FR-5.3 Segregated Transfer Registry (`SearchTransferRegistry`, `TransferRegistryCore`, `SearchTransfer`)**:
+  Support thread-safe registration/deregistration and lock-free copy-on-write snapshots (`GetReceiversSnapshot`, `GetGroupReceiversSnapshot`, `GetLibraryReceiversSnapshot`, `GetProvidersSnapshot`) of endpoints implementing `ISingleSearchProvider`, `IGroupSearchProvider`, `ILibrarySearchProvider`, `ISearchProvider`, `ISearchReceiver`, `ISearchGroupReceiver`, `ISearchLibraryReceiver`, and float-menu variants (`ISearchReceiverFloat`, `ISearchGroupReceiverFloat`).
   Built-in endpoints:
   - `ClipboardTransfer` (`Source = null`, reads/writes `GUIUtility.systemCopyBuffer`)
   - `Settings` (`Source = "Storage"`)
-  - `DefaultSearches` (`Source = "=Storage"`, read-only sample library from `About/DefaultSearches.xml`)
-- **FR-5.4 Source Tag Matching & Menu Construction (`SearchTransferSourceMatcher`, `SearchTransferMenuBuilder`)**:
-  - Endpoints whose `Source` matches the caller's `source` via `SearchTransferSourceMatcher.IsMatch(endpoint.Source, callerSource)` are excluded from import/export menus (`null`/empty returns `false`, `=` prefix matches inequality, comma-separated tags match on any trimmed token intersection).
-  - When `Settings.FloatSubMenuInstalled` is true, library/float menus shall render as hierarchical hover submenus; otherwise, nested `FloatMenu` dialogs shall be used.
-- **FR-5.5 Duplicate Name Conflict Resolution (`SearchGroupBase<T>.TryAdd`, `IConfirmationDialogService`)**:
-  Adding or saving a search whose name already exists in a group shall prompt the user via `ConfirmationService.ConfirmOverwriteOrCopy` to overwrite or save a copy with `TD.CopyNameSuffix`.
+  - `DefaultSearches` (`Source = "=Storage"`, read-only sample library lazily loaded via `Lazy<List<SearchGroup>>` from `About/DefaultSearches.xml`)
+- **FR-5.4 Source Tag Matching & Menu Construction (`SearchTransferSourceMatcher`, `TransferMenuPlanner`, `SearchTransferMenuBuilder`)**:
+  - Endpoints whose `Source` matches the caller's `source` via `SearchTransferSourceMatcher.IsMatch(endpoint.Source, callerSource)` are excluded from import/export menus (`null`/empty returns `false`, `=` prefix matches inequality via `ReadOnlySpan<char>`, comma-separated tags match on any trimmed token intersection using span slicing or `HashSet<string>` for large tag lists).
+  - `SearchTransferMenuBuilder` delegates option planning to `TransferMenuPlanner` (`Core`) using thread-safe registry snapshots. When `Settings.FloatSubMenuInstalled` is true, library/float menus shall render as hierarchical hover submenus via cached `FloatSubMenu` reflection bridges; otherwise, nested `FloatMenu` dialogs shall be used.
+- **FR-5.5 Duplicate Name Conflict Resolution (`SearchGroupBase<T>.TryAdd`, `SearchGroupOperations`, `IConfirmationDialogService`)**:
+  Adding or saving a search whose name already exists in a group shall delegate to `SearchGroupOperations.TryAdd` (`Core`) and prompt the user via `ConfirmationService.ConfirmOverwriteOrCopy` to overwrite or save a copy with `TD.CopyNameSuffix`.
 
 ### FR-6: User Interface & Interaction
 - **FR-6.1 Search Editor & Viewer Windows (`QueryDrawerWindow`, `SearchEditorWindow`, `SearchViewerWindow`, `SearchEditorRevertableWindow`, `HolderEditorWindow`, `HolderEditorRevertableWindow`)**:
@@ -181,30 +190,42 @@ The mod shall patch vanilla RimWorld via Harmony to fix:
 ## 4. Non-Functional Requirements
 
 ### NFR-1: Performance & Memory Efficiency
-- **NFR-1.1 Hot-Path Allocation Minimization**:
-  - `ThingSourceGatherUtility.AppendFiltered`, `HeldQueries.AppliesTo`, `HeldQueries.Filter`, `ThingQueryNearby.AppliesDirectlyTo`, and `QuerySearch.RemakeList` shall use indexed `for` loops, reusable static buffers (`_newFilteredThings`, `_enabledQueries`, `_allKnownThingsList`), and static delegates (`DefaultThingComparison`) to minimize GC pressure during gameplay ticks.
-  - `HeldQueries.Filter` shall short-circuit immediately in `ALL` mode when intermediate candidates reach `0` and prune impossible branches in `ANY` mode.
-  - `MaskFilterEnum<T>` shall pre-cache 64-bit integer bitmasks (`_mustHaveMask`, `_cantHaveMask`) using `Unsafe.SizeOf<T>()` / `Unsafe.As` to avoid enum boxing allocations.
+- **NFR-1.1 Hot-Path Allocation Minimization & Algorithmic Complexity**:
+  - `GatherFilterCore.AppendFiltered` / `ThingSourceGatherUtility` (with context-passing zero-closure overloads), `QueryGroupEvaluator.AppliesTo`, `QueryGroupEvaluator.Filter`, `ThingQueryNearby.AppliesDirectlyTo`, and `QuerySearch.RemakeList` shall use indexed `for` loops, thread-local re-entrant pooled buffers (`[ThreadStatic]` `Stack<List<T>>` with `try`/`finally` cleanup), copy-on-write snapshot arrays (`SourceDispatcherCore`, `TransferRegistryCore`), and static delegates (`DefaultThingComparison`) to minimize GC pressure during gameplay ticks.
+  - `QueryGroupEvaluator.Filter` shall short-circuit immediately in `ALL` mode when intermediate candidates reach `0` and prune impossible branches in `ANY` mode.
+  - `EnumMaskFilterCore<T>` shall cache immutable 64-bit bitmask snapshots (`_state`) using `Unsafe.SizeOf<T>()` / `Unsafe.As` for lock-free, zero-boxing $O(1)$ evaluation; `SetMaskFilterCore<T>` shall apply pigeonhole early exit and adaptively switch to a `HashSet<T>` for $O(M + K_1 + K_2)$ evaluation on larger sets.
+  - `EnumEx.Next<T>` shall use a precomputed $O(1)$ successor map in `EnumEx2<T>`.
+  - `XmlStringValidator` and `SearchTransferSourceMatcher` shall use `ReadOnlySpan<char>` for zero-allocation validation and tag comparison (upgrading to `HashSet<string>` for $O(N + M)$ on large comma-separated tag lists).
+  - `ThingQueryMaker` and `ThingQueryPrecept` shall use `HashSet`/`Dictionary` indexing for $O(N + M)$ / $O(N)$ startup initialization rather than quadratic scans.
 - **NFR-1.2 Large-Catalog UI Responsiveness**:
-  - `ThingDefSearchCache` shall thread-safely (`lock`) normalize and cache `ThingSearchCandidate` metadata (`SearchLabel`, `SearchDefName`, `SearchModName`, `SearchCategory`) once per `ThingDef`.
-  - `ThingDefSearchFilter` shall perform multi-term ordinal `IndexOf` matching and single-pass $O(N)$ 3-bucket priority sorting (Exact > Prefix > Contains), while `Dialog_ChooseThingDef` performs incremental search pooling when extending the previous prefix.
+  - `ThingDefSearchCache` (`SearchCandidateCacheCore`) shall normalize and cache `ThingSearchCandidate` metadata (`SearchLabel`, `SearchDefName`, `SearchModName`, `SearchCategory`) once per `ThingDef` using lock-free-read `ConcurrentDictionary` caches.
+  - `ThingDefSearchFilter` (`SearchCandidateFilterCore`) shall perform multi-term ordinal `IndexOf` matching and single-pass $O(N)$ 3-bucket priority sorting (Exact > Prefix > Contains) using thread-local pooled bucket lists, while `Dialog_ChooseThingDef` performs incremental search pooling when extending the previous prefix.
   - `Dialog_ChooseThingDef` and `ThingListDrawer` shall use viewport-culled virtual scrolling so per-frame GUI work scales with visible rows rather than total dataset size.
 
-### NFR-2: Architecture & Maintainability
-- **NFR-2.1 SOLID Compliance**:
-  - Decouple candidate collection (`IThingSourceProvider`), menu building (`SearchTransferMenuBuilder`), source matching (`SearchTransferSourceMatcher`), confirmation prompts (`IConfirmationDialogService`), registry (`ISearchTransferRegistry`), and onboarding (`TutorialNotificationService`) to enable unit testing without active Unity/RimWorld UI subsystems.
+### NFR-2: Architecture, Maintainability & Thread Safety
+- **NFR-2.1 SOLID Compliance & Core/Adapter Separation**:
+  - Separate RimWorld-independent domain logic into `TD_Find_Lib.Core` (`Core/`) and keep RimWorld/Unity adapters in `TD_Find_Lib` (`Source/`).
+  - Decouple candidate collection (`IThingSourceProvider` / `ISourceProviderCore`), menu planning (`TransferMenuPlanner`, `SearchTransferMenuBuilder`), source matching (`SearchTransferSourceMatcher`), confirmation prompts (`IConfirmationDialogService`), registry (`ISearchTransferRegistry` / `TransferRegistryCore`), and onboarding (`TutorialNotificationService`) to enable headless unit testing without active Unity/RimWorld UI subsystems.
 - **NFR-2.2 Multi-Language Support**:
-  - Provide keyed and DefInjected localization support (`English` across `1.4`–`1.7`; `ChineseTraditional` in `1.6`–`1.7`), plus cached enum and def-label fallback translation (`TranslateEnumEx`, `LabelByDefName`).
+  - Provide keyed and DefInjected localization support (`English` across `1.4`–`1.7`; `ChineseTraditional` in `1.6`–`1.7`), plus thread-safe `ConcurrentDictionary`-cached enum and def-label fallback translation (`TranslateEnumEx`, `LabelByDefName`, `StringFormattingUtility`).
+- **NFR-2.3 Thread Safety**:
+  - All shared caches, registries, dispatchers, filters, ID generators, and scratch buffers shall be thread-safe for concurrent multi-threaded execution:
+    - `ConcurrentDictionary` for caches (`SearchCandidateCacheCore`, `TranslateEnumEx`, `LabelByDefName`, `FieldData` accessors/fields/options/mod-names, `ThingQueryMaker` fallback preselect setters, `FloatSubMenu` constructor cache).
+    - Copy-on-write `volatile` arrays for hot-path registries/dispatchers (`SourceDispatcherCore`, `TransferRegistryCore`) and immutable `volatile` snapshots for `EnumMaskFilterCore<T>`.
+    - `[ThreadStatic]` re-entrant list pools with `try`/`finally` cleanup (`QueryGroupEvaluator`, `SearchCandidateFilterCore`, `ContentsUtility`, `ThingQueryInventory`) and `[ThreadStatic]` buffers (`ThingQueryGene`).
+    - `Lazy<T>` / `static readonly` thread-safe singleton initialization (`ThingSourceDispatcher.Instance`, `SearchTransferRegistry.Instance`, `DefaultSearches.Library`, `FloatSubMenu` types).
+    - `Interlocked.Increment` for `ThingQuery` ID assignment; explicit locks for mutable collections/global state (`SetMaskFilterCore`, `QuerySearch.RemakeList`, `TDFindLibGameComp`, `ScribeXmlFromString`, `ThingQueryFoodIngredient` cache).
 
 ### NFR-3: Backward Compatibility & Error Resilience
-- **NFR-3.1 Save & API Compatibility**:
-  - Preserve `SearchTransfer` static properties/methods and XML Scribe tag names (`queries`, `matchAllQueries`, `anyMin`, `searchGroups`, `refName`, `ex`, etc.) so saved searches from earlier `TDFindLib` versions continue to load.
+- **NFR-3.1 Save & Binary/API Compatibility**:
+  - Preserve `SearchTransfer` static properties/methods, XML Scribe tag names (`queries`, `matchAllQueries`, `anyMin`, `searchGroups`, `refName`, `ex`, etc.), and `[assembly: TypeForwardedTo(...)]` forwards in `Source/Properties/TypeForwarding.cs` so saved searches and external mods compiled against earlier `TD_Find_Lib.dll` versions continue to work seamlessly.
 - **NFR-3.2 Graceful Degradation**:
-  - Missing `ThingDef`s, missing map references, and invalid clipboard XML strings shall fail safely with warnings/UI error indicators rather than throwing unhandled exceptions.
+  - Missing `ThingDef`s, missing/null map references, invalid `period <= 0` refreshers, null `Mod.settings` in headless contexts, and invalid clipboard XML strings shall fail safely with warnings/UI error indicators rather than throwing unhandled exceptions.
 
 ### NFR-4: Verification & Testability
-- **NFR-4.1 Automated Unit Test Suite (`Tests/TD_Find_Lib.Tests.csproj`)**:
-  - Maintain a headless `MSTest` (`net10.0`) suite covering `EnumEx`, `HeldQueries`, `LinqEx`, `MaskFilter`, `NumRangeUnbounded`, `QueryHolder` execution, `RectEx`, `RimWorldAssemblyLocator`, `SearchGroup`, `SearchParameters`, `SearchTransferMenuBuilder`, `SearchTransferRegistry`, `SearchTransferSourceMatcher`, `ThingDefSearchCache`, `ThingQuery` base logic, `ThingQueryFoodIngredient`, `ThingSourceDispatcher`, `ThingSourceProvider` implementations, and general utilities.
+- **NFR-4.1 Automated Unit Test Suites & CI**:
+  - Maintain a RimWorld-independent `MSTest` (`net10.0`) suite in `Tests.Core/TD_Find_Lib.Core.Tests.csproj` (83 tests) covering `EnumEx`, `FoodIngredientAnalyzer`, `LinqEx`, `MaskFilterCore` (including adaptive large-set hash path and concurrency), `QueryEngineCore` (including nested re-entrancy, exception recovery, and concurrency), `RectLayoutMath`, `RimWorldAssemblyLocator`, `SearchCandidateCore` (including concurrency), `SearchScopeCore`, `ThingSourceCore` (including copy-on-write concurrency and context-passing zero-closure filtering), `TransferCore` (including snapshot concurrency and large tag matching), `UnboundedRange`, and `UtilityCore`. Executed automatically in GitHub Actions (`.github/workflows/ci.yml`) on `ubuntu-latest` and `windows-latest`.
+  - Maintain a RimWorld-integrated headless `MSTest` (`net10.0`) suite in `Tests/TD_Find_Lib.Tests.csproj` (130 tests) covering `EnumEx`, `HeldQueries`, `LinqEx`, `MaskFilter`, `NumRangeUnbounded`, `QueryHolder` execution, `RectEx`, `RimWorldAssemblyLocator`, `SearchGroup`, `SearchParameters`, `SearchTransferMenuBuilder`, `SearchTransferRegistry`, `SearchTransferSourceMatcher`, `ThingDefSearchCache`, `ThingQuery` base logic, `ThingQueryFoodIngredient`, `ThingSourceDispatcher`, `ThingSourceProvider` implementations, and general utilities.
 - **NFR-4.2 In-Game Self-Test (`UnitTests.Run`)**:
   - Support standalone and in-game verification (`CloneForUse` on saved searches and `ThingQueryMaker.MakeQuery` across all loaded `ThingQueryDef`s) runnable from `SearchViewerWindow` in `DEBUG` + `GodMode`.
 

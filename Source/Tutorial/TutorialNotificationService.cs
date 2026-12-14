@@ -1,4 +1,3 @@
-using System;
 using Verse;
 
 namespace TD_Find_Lib
@@ -39,6 +38,7 @@ For MOST searches you'll want to set that to something else, like ""Searching Th
 		/// </summary>
 		public static void CheckAndShowCustomQueryWarning()
 		{
+			if (Mod.settings == null) return;
 			if (Find.WindowStack != null && !Mod.settings.warnedCustom)
 			{
 				Mod.settings.warnedCustom = true;

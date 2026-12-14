@@ -283,8 +283,10 @@ namespace TD_Find_Lib
 		public bool CurMap() =>
 			parameters.mapType == SearchMapType.CurMap || ForceCurMap();
 
+		private readonly object _remakeLock = new();
+
 		/// <summary>Determines whether any child query restricts execution strictly to the current map.</summary>
-		public bool ForceCurMap() => children.Any(f => f.CurMapOnly);
+		public bool ForceCurMap() => children.Any(static f => f.CurMapOnly);
 
 		/// <summary>
 		/// Initializes an inactive query search targeting the current map.
@@ -518,75 +520,76 @@ namespace TD_Find_Lib
 
 		/// <summary>
 		/// Re-executes the search across configured maps, updating <see cref="result"/>.
-		/// Eliminates LINQ delegate allocations in sort and sum operations to minimize GC pressure and preserve game TPS.
+		/// Thread-safe via instance lock; eliminates redundant list copying and LINQ allocations to preserve game TPS.
 		/// </summary>
 		public void RemakeList()
 		{
-			int? currentTick = Current.Game?.tickManager?.TicksGame;
-			if (!SearchExecutionUtility.ShouldExecuteThisTick(active, oncePerTick, currentTick, ref changedSinceRemake, ref lastRemakeTick))
-				return;
-
-			result.resultMaps.Clear();
-			result.allThings.Clear();
-			result.mapThings.Clear();
-
-			if (BoundMap != null && !IsValidSearchMap(BoundMap))
-				UnbindMap();
-
-			PopulateTargetMaps();
-
-			try
+			lock (_remakeLock)
 			{
-				foreach (Map map in result.resultMaps)
+				int? currentTick = Current.Game?.tickManager?.TicksGame;
+				if (!SearchExecutionUtility.ShouldExecuteThisTick(active, oncePerTick, currentTick, ref changedSinceRemake, ref lastRemakeTick))
+					return;
+
+				result.resultMaps.Clear();
+				result.allThings.Clear();
+				result.mapThings.Clear();
+
+				if (BoundMap != null && !IsValidSearchMap(BoundMap))
+					UnbindMap();
+
+				PopulateTargetMaps();
+
+				try
 				{
-					List<Thing> things = new(Get(map, parameters.listType));
+					int mapCount = result.resultMaps.Count;
+					for (int i = 0; i < mapCount; i++)
+					{
+						Map map = result.resultMaps[i];
+						List<Thing> things = GatherAndFilterForMap(map, parameters.listType);
 
-					things.Sort(DefaultThingComparison);
+						things.Sort(DefaultThingComparison);
 
-					result.mapThings[map] = things;
-					result.allThings.AddRange(things);
+						result.mapThings[map] = things;
+						result.allThings.AddRange(things);
+					}
 				}
-			}
-			catch (Exception e)
-			{
-				Verse.Log.Error($"Oh bother! TD Find Lib search has failed somehow ({e})");
-			}
+				catch (Exception e)
+				{
+					Verse.Log.Error($"Oh bother! TD Find Lib search has failed somehow ({e})");
+				}
 
-			newListedThings.Clear();
-
-			int totalCount = 0;
-			int allCount = result.allThings.Count;
-			for (int i = 0; i < allCount; i++)
-			{
-				totalCount += result.allThings[i].stackCount;
+				int totalCount = 0;
+				int allCount = result.allThings.Count;
+				for (int i = 0; i < allCount; i++)
+				{
+					totalCount += result.allThings[i].stackCount;
+				}
+				result.allThingsCount = totalCount;
+				result.godMode = DebugSettings.godMode;
 			}
-			result.allThingsCount = totalCount;
-			result.godMode = DebugSettings.godMode;
 		}
 
-		private List<Thing> newListedThings = new();
-
 		/// <summary>
-		/// Gathers and filters candidate things on the specified map matching the target list type.
+		/// Gathers and filters candidate things on the specified map matching the target list type without redundant list copies.
 		/// </summary>
 		/// <param name="searchMap">The map to search.</param>
 		/// <param name="searchListType">The composite list type flags.</param>
-		/// <returns>A list of matching things.</returns>
+		/// <returns>A newly owned list of matching things for the map.</returns>
 		/// <remarks>
 		/// Conforms to Open/Closed Principle (OCP) by delegating candidate collection to <see cref="ThingSourceDispatcher.Instance"/>.
 		/// </remarks>
-		private List<Thing> Get(Map searchMap, SearchListType searchListType)
+		private List<Thing> GatherAndFilterForMap(Map searchMap, SearchListType searchListType)
 		{
-			newListedThings.Clear();
+			List<Thing> mapThings = new();
 
 			if (!IsValidSearchMap(searchMap))
-				return newListedThings;
+				return mapThings;
 
-			ThingSourceDispatcher.Instance.GatherCandidates(searchMap, searchListType, newListedThings, DebugSettings.godMode);
+			ThingSourceDispatcher.Instance.GatherCandidates(searchMap, searchListType, mapThings, DebugSettings.godMode);
 
-			Filter(ref newListedThings, searchMap);
+			Filter(ref mapThings, searchMap);
 
-			return newListedThings;
+			return mapThings;
 		}
 	}
 }

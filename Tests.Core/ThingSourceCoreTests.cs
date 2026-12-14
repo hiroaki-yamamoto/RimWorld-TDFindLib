@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using TD_Find_Lib;
 
 namespace TD_Find_Lib.Core.Tests
 {
@@ -145,6 +145,39 @@ namespace TD_Find_Lib.Core.Tests
 			target.Clear();
 			GatherFilterCore.AppendFiltered(source.AsEnumerable(), target, isGodMode: false, hasFogContext: true, isFogged: t => t.Fogged);
 			Assert.AreEqual(1, target.Count);
+
+			// Context-passing zero-closure overload
+			target.Clear();
+			object fogCtx = new();
+			GatherFilterCore.AppendFiltered(source, target, isGodMode: false, hasFogContext: true, fogContext: fogCtx, isFogged: static (t, _) => t.Fogged);
+			Assert.AreEqual(1, target.Count);
+			Assert.AreSame(visible, target[0]);
+		}
+
+		[TestMethod]
+		public void SourceDispatcherCore_CopyOnWrite_IsThreadSafeUnderConcurrentRegistrationAndDispatch()
+		{
+			SourceDispatcherCore<MockSourceProvider, object, MockThing> dispatcher = new();
+			MockSourceProvider persistent = new() { TargetType = SearchListType.Buildings };
+			dispatcher.RegisterProvider(persistent);
+
+			Parallel.For(0, 64, i =>
+			{
+				if (i % 2 == 0)
+				{
+					MockSourceProvider temp = new() { TargetType = SearchListType.Plants };
+					dispatcher.RegisterProvider(temp);
+					dispatcher.UnregisterProvider(temp);
+				}
+				else
+				{
+					List<MockThing> outList = new();
+					dispatcher.GatherCandidates(null, SearchListType.Buildings, outList, isGodMode: false);
+					Assert.IsTrue(dispatcher.Providers.Count >= 1);
+				}
+			});
+
+			Assert.IsTrue(persistent.GatherThingsCalled);
 		}
 	}
 }

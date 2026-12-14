@@ -1,11 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using HarmonyLib;
 using Verse;
-using RimWorld;
 using UnityEngine;
 
 namespace TD_Find_Lib
@@ -524,11 +520,23 @@ namespace TD_Find_Lib
 
 				case ThingQueryCategoryDef cDef:
 				{
-					var count = cDef.subQueries.Count(d => d.Visible());
-					return count switch
+					int visibleCount = 0;
+					ThingQuerySelectableDef firstVisible = null;
+					for (int i = 0; i < cDef.subQueries.Count; i++)
+					{
+						ThingQuerySelectableDef sub = cDef.subQueries[i];
+						if (sub.Visible())
+						{
+							if (visibleCount == 0)
+								firstVisible = sub;
+							visibleCount++;
+						}
+					}
+
+					return visibleCount switch
 					{
 						0 => new FloatMenuOption(cDef.LabelCap.ToString(), null),
-						1 => FloatFor(cDef.subQueries.First()),
+						1 => FloatFor(firstVisible),
 						_ => Settings.FloatSubMenuInstalled
 							? FloatSubMenu.NewMenu(cDef.LabelCap.ToString(), cDef.subQueries.Where(x => x.Visible()).Select(FloatFor).ToList())
 							: new FloatMenuOption("+ " + cDef.LabelCap, () => DoFloatAllQueries(cDef.subQueries))

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace TD_Find_Lib
@@ -31,6 +32,7 @@ namespace TD_Find_Lib
 
 	/// <summary>
 	/// Thread-safe generic registry managing segregated search transfer endpoints.
+	/// Maintains copy-on-write snapshot arrays for lock-free concurrent enumeration while preserving list properties for backward compatibility.
 	/// </summary>
 	public class TransferRegistryCore<TReceiver, TGroupReceiver, TLibraryReceiver, TProvider>
 		where TReceiver : class
@@ -39,6 +41,10 @@ namespace TD_Find_Lib
 		where TProvider : class
 	{
 		private readonly object _lock = new();
+		private volatile TReceiver[] _receiversSnapshot = Array.Empty<TReceiver>();
+		private volatile TGroupReceiver[] _groupReceiversSnapshot = Array.Empty<TGroupReceiver>();
+		private volatile TLibraryReceiver[] _libraryReceiversSnapshot = Array.Empty<TLibraryReceiver>();
+		private volatile TProvider[] _providersSnapshot = Array.Empty<TProvider>();
 
 		/// <summary>Gets the registered single-search receivers.</summary>
 		public List<TReceiver> Receivers { get; } = new();
@@ -52,6 +58,18 @@ namespace TD_Find_Lib
 		/// <summary>Gets the registered search providers.</summary>
 		public List<TProvider> Providers { get; } = new();
 
+		/// <summary>Gets a thread-safe, lock-free snapshot of registered single-search receivers.</summary>
+		public IReadOnlyList<TReceiver> GetReceiversSnapshot() => _receiversSnapshot;
+
+		/// <summary>Gets a thread-safe, lock-free snapshot of registered search-group receivers.</summary>
+		public IReadOnlyList<TGroupReceiver> GetGroupReceiversSnapshot() => _groupReceiversSnapshot;
+
+		/// <summary>Gets a thread-safe, lock-free snapshot of registered search-library receivers.</summary>
+		public IReadOnlyList<TLibraryReceiver> GetLibraryReceiversSnapshot() => _libraryReceiversSnapshot;
+
+		/// <summary>Gets a thread-safe, lock-free snapshot of registered search providers.</summary>
+		public IReadOnlyList<TProvider> GetProvidersSnapshot() => _providersSnapshot;
+
 		/// <summary>
 		/// Registers <paramref name="obj"/> into every matching endpoint collection idempotently.
 		/// </summary>
@@ -63,13 +81,25 @@ namespace TD_Find_Lib
 			lock (_lock)
 			{
 				if (obj is TReceiver receiver && !Receivers.Contains(receiver))
+				{
 					Receivers.Add(receiver);
+					_receiversSnapshot = Receivers.ToArray();
+				}
 				if (obj is TGroupReceiver greceiver && !GroupReceivers.Contains(greceiver))
+				{
 					GroupReceivers.Add(greceiver);
+					_groupReceiversSnapshot = GroupReceivers.ToArray();
+				}
 				if (obj is TLibraryReceiver lreceiver && !LibraryReceivers.Contains(lreceiver))
+				{
 					LibraryReceivers.Add(lreceiver);
+					_libraryReceiversSnapshot = LibraryReceivers.ToArray();
+				}
 				if (obj is TProvider provider && !Providers.Contains(provider))
+				{
 					Providers.Add(provider);
+					_providersSnapshot = Providers.ToArray();
+				}
 			}
 		}
 
@@ -83,14 +113,14 @@ namespace TD_Find_Lib
 
 			lock (_lock)
 			{
-				if (obj is TReceiver receiver)
-					Receivers.Remove(receiver);
-				if (obj is TGroupReceiver greceiver)
-					GroupReceivers.Remove(greceiver);
-				if (obj is TLibraryReceiver lreceiver)
-					LibraryReceivers.Remove(lreceiver);
-				if (obj is TProvider provider)
-					Providers.Remove(provider);
+				if (obj is TReceiver receiver && Receivers.Remove(receiver))
+					_receiversSnapshot = Receivers.ToArray();
+				if (obj is TGroupReceiver greceiver && GroupReceivers.Remove(greceiver))
+					_groupReceiversSnapshot = GroupReceivers.ToArray();
+				if (obj is TLibraryReceiver lreceiver && LibraryReceivers.Remove(lreceiver))
+					_libraryReceiversSnapshot = LibraryReceivers.ToArray();
+				if (obj is TProvider provider && Providers.Remove(provider))
+					_providersSnapshot = Providers.ToArray();
 			}
 		}
 	}

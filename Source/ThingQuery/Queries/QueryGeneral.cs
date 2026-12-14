@@ -1,9 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using HarmonyLib;
 using Verse;
 using RimWorld;
 using UnityEngine;
@@ -134,17 +131,17 @@ namespace TD_Find_Lib
 
 		// Hey this is basically CacheAccessibleThings
 		// Plus MedicalRecipesUtility.SpawnThingsFromHediffs
-		private static List<Hediff_AddedPart> _hediffAdded = new();
 		public static IEnumerable<ThingDef> LeavingsFor(Thing thing)
 		{
 			// Surgery removable (don't bother with harvest as those are expected to stay)
 			if (thing is Pawn pawn)
 			{
-				pawn.health.hediffSet.GetHediffs(ref _hediffAdded, h => h.def.spawnThingOnRemoved is ThingDef);
+				List<Hediff_AddedPart> hediffAdded = new();
+				pawn.health.hediffSet.GetHediffs(ref hediffAdded, static h => h.def.spawnThingOnRemoved is ThingDef);
 
-				foreach (Hediff_AddedPart hediff in _hediffAdded)
-					// presumably there's a recipe to access this spawnThingOnRemoved 		{
-					yield return hediff.def.spawnThingOnRemoved;
+				for (int i = 0; i < hediffAdded.Count; i++)
+					// presumably there's a recipe to access this spawnThingOnRemoved
+					yield return hediffAdded[i].def.spawnThingOnRemoved;
 			}
 
 
@@ -1207,6 +1204,7 @@ namespace TD_Find_Lib
 		public override string CategoryFor(ThingDef def) => ThingQueryThingDefCategory.CategoryFor(def);
 
 
+		protected override bool HasCustom => true;
 		public override bool DrawCustom(Rect fullRect)
 		{
 			if (sel == null) return false;
@@ -1289,7 +1287,8 @@ namespace TD_Find_Lib
 	/// </summary>
 	public class ThingQueryFoodIngredient : ThingQueryCategorizedDropdown<ThingDef, string, ThingQueryFoodIngredient, ThingQueryFoodIngredientCategory>
 	{
-		private static List<ThingDef> cachedAllIngredients;
+		private static readonly object s_ingredientCacheLock = new();
+		private static volatile List<ThingDef> cachedAllIngredients;
 
 		public ThingQueryFoodIngredient()
 		{
@@ -1474,7 +1473,10 @@ namespace TD_Find_Lib
 		/// </summary>
 		public static void ClearIngredientCache()
 		{
-			cachedAllIngredients = null;
+			lock (s_ingredientCacheLock)
+			{
+				cachedAllIngredients = null;
+			}
 		}
 
 		private static void EnsureIngredientCache()
@@ -1482,11 +1484,17 @@ namespace TD_Find_Lib
 			if (cachedAllIngredients != null)
 				return;
 
-			HashSet<ThingDef> ingredientSet = CollectFoodIngredientDefs(
-				DefDatabase<RecipeDef>.AllDefsListForReading,
-				DefDatabase<ThingDef>.AllDefsListForReading,
-				FoodIngredientDefOf.FoodRaw);
-			cachedAllIngredients = ingredientSet.ToList();
+			lock (s_ingredientCacheLock)
+			{
+				if (cachedAllIngredients != null)
+					return;
+
+				HashSet<ThingDef> ingredientSet = CollectFoodIngredientDefs(
+					DefDatabase<RecipeDef>.AllDefsListForReading,
+					DefDatabase<ThingDef>.AllDefsListForReading,
+					FoodIngredientDefOf.FoodRaw);
+				cachedAllIngredients = ingredientSet.ToList();
+			}
 		}
 
 		private static bool IsValidIngredientCandidate(ThingDef def) =>
@@ -1602,6 +1610,29 @@ namespace TD_Find_Lib
 			def.LabelForFullStatListCap;
 
 
+		public override bool TryApplyDefaultValue(string key, string value)
+		{
+			if (string.Equals(key, nameof(sel), StringComparison.Ordinal))
+			{
+				StatDef statDef = DefDatabase<StatDef>.GetNamedSilentFail(value);
+				if (statDef != null)
+				{
+					sel = statDef;
+					return true;
+				}
+				return false;
+			}
+
+			if (string.Equals(key, nameof(valueRange), StringComparison.Ordinal))
+			{
+				valueRange = FloatRange.FromString(value);
+				return true;
+			}
+
+			return base.TryApplyDefaultValue(key, value);
+		}
+
+		protected override bool HasCustom => true;
 		public override bool DrawCustom(Rect fullRect)
 		{
 			if (sel == null) return false;

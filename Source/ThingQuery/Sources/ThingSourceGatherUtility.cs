@@ -15,6 +15,8 @@ namespace TD_Find_Lib
 		/// </summary>
 		public static bool HasValidListerThings(Map map) => map != null && map.listerThings != null;
 
+		private static readonly Func<Thing, Map, bool> s_isThingFogged = static (t, m) => t.Position.Fogged(m);
+
 		/// <summary>
 		/// Appends items from a source list to a target list, applying visibility (fog check) and optional predicate filters in a single pass.
 		/// </summary>
@@ -24,7 +26,8 @@ namespace TD_Find_Lib
 				target,
 				isGodMode,
 				hasFogContext: map != null && map.fogGrid != null,
-				isFogged: map != null ? t => t.Position.Fogged(map) : null,
+				fogContext: map,
+				isFogged: s_isThingFogged,
 				extraFilter: extraFilter);
 
 		/// <summary>
@@ -36,7 +39,8 @@ namespace TD_Find_Lib
 				target,
 				isGodMode,
 				hasFogContext: map != null && map.fogGrid != null,
-				isFogged: map != null ? t => t.Position.Fogged(map) : null,
+				fogContext: map,
+				isFogged: s_isThingFogged,
 				extraFilter: extraFilter);
 	}
 }

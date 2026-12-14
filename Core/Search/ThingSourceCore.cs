@@ -85,25 +85,21 @@ namespace TD_Find_Lib
 	}
 
 	/// <summary>
-	/// Thread-safe strategy dispatcher coordinating <see cref="ISourceProviderCore{TMap, TItem}"/> implementations.
+	/// Thread-safe, copy-on-write strategy dispatcher coordinating <see cref="ISourceProviderCore{TMap, TItem}"/> implementations.
 	/// </summary>
+	/// <remarks>
+	/// Uses a volatile copy-on-write snapshot array so <see cref="GatherCandidates"/> and <see cref="Providers"/>
+	/// execute lock-free with zero heap allocations on hot paths.
+	/// </remarks>
 	public class SourceDispatcherCore<TProvider, TMap, TItem>
 		where TProvider : class, ISourceProviderCore<TMap, TItem>
 	{
 		private readonly List<TProvider> _providers = new();
 		private readonly object _lock = new();
+		private volatile TProvider[] _providersSnapshot = Array.Empty<TProvider>();
 
-		/// <summary>Gets a snapshot or read-only view of registered providers.</summary>
-		public IReadOnlyList<TProvider> Providers
-		{
-			get
-			{
-				lock (_lock)
-				{
-					return _providers.ToArray();
-				}
-			}
-		}
+		/// <summary>Gets a thread-safe, immutable snapshot of registered providers without allocating.</summary>
+		public IReadOnlyList<TProvider> Providers => _providersSnapshot;
 
 		/// <summary>Registers <paramref name="provider"/> idempotently, ignoring <c>null</c>.</summary>
 		public void RegisterProvider(TProvider provider)
@@ -114,7 +110,10 @@ namespace TD_Find_Lib
 			lock (_lock)
 			{
 				if (!_providers.Contains(provider))
+				{
 					_providers.Add(provider);
+					_providersSnapshot = _providers.ToArray();
+				}
 			}
 		}
 
@@ -126,18 +125,17 @@ namespace TD_Find_Lib
 
 			lock (_lock)
 			{
-				_providers.Remove(provider);
+				if (_providers.Remove(provider))
+				{
+					_providersSnapshot = _providers.ToArray();
+				}
 			}
 		}
 
 		/// <summary>Dispatches candidate collection to all providers applicable to <paramref name="listType"/>.</summary>
 		public void GatherCandidates(TMap map, SearchListType listType, List<TItem> outList, bool isGodMode)
 		{
-			TProvider[] snapshot;
-			lock (_lock)
-			{
-				snapshot = _providers.ToArray();
-			}
+			TProvider[] snapshot = _providersSnapshot;
 
 			for (int i = 0; i < snapshot.Length; i++)
 			{
@@ -164,10 +162,33 @@ namespace TD_Find_Lib
 			Func<TItem, bool> isFogged,
 			Predicate<TItem> extraFilter = null)
 		{
+			AppendFiltered(
+				source,
+				target,
+				isGodMode,
+				hasFogContext,
+				isFogged,
+				static (item, fn) => fn(item),
+				extraFilter);
+		}
+
+		/// <summary>
+		/// Appends items from <paramref name="source"/> to <paramref name="target"/> using a caller-supplied context
+		/// to avoid per-call closure allocations on hot paths.
+		/// </summary>
+		public static void AppendFiltered<TItem, TContext>(
+			IList<TItem> source,
+			List<TItem> target,
+			bool isGodMode,
+			bool hasFogContext,
+			TContext fogContext,
+			Func<TItem, TContext, bool> isFogged,
+			Predicate<TItem> extraFilter = null)
+		{
 			if (source == null || target == null || source.Count == 0)
 				return;
 
-			if (!isGodMode && (!hasFogContext || isFogged == null))
+			if (!isGodMode && (!hasFogContext || isFogged == null || fogContext == null))
 				return;
 
 			int count = source.Count;
@@ -195,12 +216,21 @@ namespace TD_Find_Lib
 					}
 				}
 			}
+			else if (extraFilter == null)
+			{
+				for (int i = 0; i < count; i++)
+				{
+					TItem item = source[i];
+					if (!isFogged(item, fogContext))
+						target.Add(item);
+				}
+			}
 			else
 			{
 				for (int i = 0; i < count; i++)
 				{
 					TItem item = source[i];
-					if (!isFogged(item) && (extraFilter == null || extraFilter(item)))
+					if (!isFogged(item, fogContext) && extraFilter(item))
 						target.Add(item);
 				}
 			}
@@ -217,21 +247,44 @@ namespace TD_Find_Lib
 			Func<TItem, bool> isFogged,
 			Predicate<TItem> extraFilter = null)
 		{
+			AppendFiltered(
+				source,
+				target,
+				isGodMode,
+				hasFogContext,
+				isFogged,
+				static (item, fn) => fn(item),
+				extraFilter);
+		}
+
+		/// <summary>
+		/// Appends items from an <see cref="IEnumerable{TItem}"/> to <paramref name="target"/> using a caller-supplied context
+		/// to avoid per-call closure allocations.
+		/// </summary>
+		public static void AppendFiltered<TItem, TContext>(
+			IEnumerable<TItem> source,
+			List<TItem> target,
+			bool isGodMode,
+			bool hasFogContext,
+			TContext fogContext,
+			Func<TItem, TContext, bool> isFogged,
+			Predicate<TItem> extraFilter = null)
+		{
 			if (source == null || target == null)
 				return;
 
 			if (source is IList<TItem> list)
 			{
-				AppendFiltered(list, target, isGodMode, hasFogContext, isFogged, extraFilter);
+				AppendFiltered(list, target, isGodMode, hasFogContext, fogContext, isFogged, extraFilter);
 				return;
 			}
 
-			if (!isGodMode && (!hasFogContext || isFogged == null))
+			if (!isGodMode && (!hasFogContext || isFogged == null || fogContext == null))
 				return;
 
 			foreach (TItem item in source)
 			{
-				if ((isGodMode || !isFogged(item)) && (extraFilter == null || extraFilter(item)))
+				if ((isGodMode || !isFogged(item, fogContext)) && (extraFilter == null || extraFilter(item)))
 					target.Add(item);
 			}
 		}

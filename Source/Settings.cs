@@ -113,7 +113,7 @@ namespace TD_Find_Lib
 			if(Find.WindowStack != null &&
 				Scribe.mode == LoadSaveMode.Saving && !warnedModdedFilterLibrary)
 			{
-				if (searchGroups.Any(sg => sg.Any(qs => qs.Children.Any(tq => ThingQueryMaker.moddedQueries.Contains(tq.def)))))
+				if (searchGroups.Any(sg => sg.Any(qs => qs.Children.Any(tq => ThingQueryMaker.moddedQueriesSet.Contains(tq.def)))))
 				{
 					//Popup warning.
 					//TODO: Save to separate file.

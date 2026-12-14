@@ -1,9 +1,8 @@
 using System;
 using System.Xml;
-using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
+using System.Threading;
 using Verse;
 using RimWorld;
 using UnityEngine;
@@ -64,8 +63,8 @@ namespace TD_Find_Lib
 		protected int id; //For Widgets purposes, e.g. draggingId or GUI.controlname
 		public int Id => id;
 
-		private static int nextID = 1;
-		protected ThingQuery() { id = nextID++; }
+		private static int nextID = 0;
+		protected ThingQuery() { id = Interlocked.Increment(ref nextID); }
 
 
 		private bool enabled = true; //simply turn off but keep in list
@@ -147,6 +146,15 @@ namespace TD_Find_Lib
 		public virtual void DoResolveName() { }
 		public virtual void DoResolveRef(Map map) { }
 		public virtual void WarnIfNameSelectionError() { }
+
+		/// <summary>
+		/// Attempts to apply a named XML default value from a <see cref="ThingQueryPreselectDef"/> without reflection.
+		/// Subclasses may override this to handle known preselect keys directly.
+		/// </summary>
+		/// <param name="key">The XML field or property name.</param>
+		/// <param name="value">The raw string value from XML.</param>
+		/// <returns><c>true</c> if handled directly; otherwise, <c>false</c> to allow fallback resolution.</returns>
+		public virtual bool TryApplyDefaultValue(string key, string value) => false;
 
 		
 
@@ -350,12 +358,21 @@ namespace TD_Find_Lib
 		{
 			floatOptions.Clear();
 
-			if(values.Count() >= 15)
-				floatOptions.AddSearchIfInstalled();
-
+			int totalCount = 0;
 			foreach (T newValue in values)
+			{
+				totalCount++;
 				if (filter == null || filter(newValue))
 					floatOptions.Add(new FloatMenuOptionAndRefresh(nameFor(newValue), () => setAction(newValue), this));
+			}
+
+			if (totalCount >= 15 && Settings.FloatSubMenuInstalled)
+			{
+				List<FloatMenuOption> searchHeader = new(1);
+				searchHeader.AddSearchIfInstalled();
+				if (searchHeader.Count > 0)
+					floatOptions.InsertRange(0, searchHeader);
+			}
 
 			DoFloatOptions(floatOptions);
 		}
@@ -700,7 +717,10 @@ namespace TD_Find_Lib
 			if (!UsesResolveRef || extraOption > 0) return;
 
 			if (map == null)
+			{
 				RefError(null);
+				return;
+			}
 
 			if (selName == SaveLoadXmlConstants.IsNullAttributeName)
 			{
@@ -802,18 +822,19 @@ namespace TD_Find_Lib
 		public bool LimitToAvailableOptions => Mod.settings.OnlyAvailable && AvailableOptions() is not null;
 		protected IEnumerable<T> Options(bool forceAllOptions)
 		{
-			if (AllOptions() == null)	// Can be null when not in Game, looking for in-Game option list
+			IEnumerable<T> allOptions = AllOptions();
+			if (allOptions == null)	// Can be null when not in Game, looking for in-Game option list
 				return Enumerable.Empty<T>();
 
 			// when OnlyAvailable, use AvailableOptions. And only if there's >10 options at all
-			if (!forceAllOptions && LimitToAvailableOptions && AllOptions().Skip(10).Any())
+			if (!forceAllOptions && LimitToAvailableOptions && allOptions.Skip(10).Any())
 			{
 				// AvailableOptions, but keep AllOptions ordering via Intersect()
-				return AllOptions().Intersect(AvailableOptions());
+				return allOptions.Intersect(AvailableOptions());
 			}
 
 			// Or just.. all the options.
-			return AllOptions();
+			return allOptions;
 		}
 
 		public virtual IEnumerable<T> AllOptions()
@@ -960,24 +981,12 @@ namespace TD_Find_Lib
 		// Use either rect or WidgetRow in the implementation
 		public virtual bool DrawCustom(Rect fullRect) => false;
 
-		// Auto detection of subclasses that use DrawCustom:
-		private static readonly HashSet<Type> customDrawers = null;
-		private bool HasCustom => customDrawers?.Contains(GetType()) ?? false;
-
-		static ThingQueryDropDown()//<T>	//Remember there's a customDrawers for each <T> but functionally that doesn't change anything
-		{
-			Type baseType = typeof(ThingQueryDropDown<T>);
-			foreach (Type subclass in baseType.AllSubclassesNonAbstract())
-			{
-				if (subclass.GetMethod(nameof(DrawCustom)).DeclaringType != baseType)
-				{
-					if (customDrawers == null)
-						customDrawers = new HashSet<Type>();
-
-					customDrawers.Add(subclass);
-				}
-			}
-		}
+		/// <summary>
+		/// Indicates whether this query subclass renders custom inline controls via <see cref="DrawCustom(Rect)"/>.
+		/// Subclasses overriding <see cref="DrawCustom(Rect)"/> should override this property to return <c>true</c>
+		/// instead of relying on reflection-based subclass scanning.
+		/// </summary>
+		protected virtual bool HasCustom => false;
 	}
 
 
@@ -1006,17 +1015,17 @@ namespace TD_Find_Lib
 		private readonly List<KeyValuePair<C, List<T>>> orderedCatOptions = new();
 		private readonly List<T> nullOptions = new();
 
-		// TODO: make categorized floatmenus a little more accessible but for now this can be public.
-		public (List<T>, List<KeyValuePair<C, List<T>>>) MakeOptionCategories(bool forceAllOptions)
+		public (List<T>, List<KeyValuePair<C, List<T>>>) MakeOptionCategories(bool forceAllOptions) =>
+			MakeOptionCategories(Options(forceAllOptions));
+
+		private (List<T>, List<KeyValuePair<C, List<T>>>) MakeOptionCategories(IEnumerable<T> options)
 		{
 			catOptionsDict.Clear();
 			orderedCatOptions.Clear();
 			nullOptions.Clear();
 
-			int i = 0;
-			foreach (T def in Options(forceAllOptions))
+			foreach (T def in options)
 			{
-				i++;
 				C cat = CategoryFor(def);
 
 				List<T> optionsForCat;
@@ -1039,18 +1048,22 @@ namespace TD_Find_Lib
 
 		public override void MakeDropdownOptions(List<FloatMenuOption> floatOptions, bool forceAllOptions)
 		{
-			if (Options(forceAllOptions).Count() > 10)
+			List<T> options = Options(forceAllOptions).ToList();
+			if (options.Count > 10)
 			{
-				MakeOptionCategories(forceAllOptions);
+				MakeOptionCategories(options);
 
 				if (nullOptions.Count > 0)
 					floatOptions.Add(FloatOptionForCat(default, nullOptions));
 
-				foreach (var options in orderedCatOptions)
-					floatOptions.Add(FloatOptionForCat(options.Key, options.Value));
+				foreach (var catEntry in orderedCatOptions)
+					floatOptions.Add(FloatOptionForCat(catEntry.Key, catEntry.Value));
 			}
 			else
-				base.MakeDropdownOptions(floatOptions, forceAllOptions);
+			{
+				foreach (T o in Ordered ? OrderedOptions(options) : options)
+					floatOptions.Add(FloatMenuFor(o));
+			}
 		}
 
 		private FloatMenuOption FloatOptionForCat(C cat, List<T> options)

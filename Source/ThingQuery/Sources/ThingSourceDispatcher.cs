@@ -1,3 +1,5 @@
+using System;
+
 namespace TD_Find_Lib
 {
 	/// <summary>
@@ -6,12 +8,12 @@ namespace TD_Find_Lib
 	/// </summary>
 	public class ThingSourceDispatcher : SourceDispatcherCore<IThingSourceProvider, Verse.Map, Verse.Thing>
 	{
-		private static ThingSourceDispatcher _instance;
+		private static readonly Lazy<ThingSourceDispatcher> s_instance = new(CreateDefault);
 
 		/// <summary>
-		/// Gets the singleton instance of <see cref="ThingSourceDispatcher"/>.
+		/// Gets the thread-safe singleton instance of <see cref="ThingSourceDispatcher"/>.
 		/// </summary>
-		public static ThingSourceDispatcher Instance => _instance ??= CreateDefault();
+		public static ThingSourceDispatcher Instance => s_instance.Value;
 
 		/// <summary>
 		/// Creates the default dispatcher configured with all standard providers.
