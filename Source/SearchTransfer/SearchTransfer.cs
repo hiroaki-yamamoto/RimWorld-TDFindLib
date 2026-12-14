@@ -8,18 +8,6 @@ using Verse;
 namespace TD_Find_Lib
 {
 	/// <summary>
-	/// Base interface representing any search transfer endpoint (provider or receiver)
-	/// associated with a source identifier.
-	/// </summary>
-	public interface ISearchEndpoint
-	{
-		/// <summary>
-		/// Gets the source identifier tag for this transfer endpoint.
-		/// </summary>
-		string Source { get; }
-	}
-
-	/// <summary>
 	/// Base interface for all search providers.
 	/// </summary>
 	public interface ISearchProviderBase : ISearchEndpoint
@@ -229,41 +217,14 @@ namespace TD_Find_Lib
 	}
 
 	/// <summary>
-	/// Default implementation of <see cref="ISearchTransferRegistry"/>.
+	/// Default implementation of <see cref="ISearchTransferRegistry"/> delegating to <see cref="TransferRegistryCore{TReceiver, TGroupReceiver, TLibraryReceiver, TProvider}"/>.
 	/// </summary>
-	public class SearchTransferRegistry : ISearchTransferRegistry
+	public class SearchTransferRegistry
+		: TransferRegistryCore<ISearchReceiver, ISearchGroupReceiver, ISearchLibraryReceiver, ISearchProvider>,
+		  ISearchTransferRegistry
 	{
 		private static SearchTransferRegistry _instance;
 		public static SearchTransferRegistry Instance => _instance ??= new SearchTransferRegistry();
-
-		public List<ISearchReceiver> Receivers { get; } = new();
-		public List<ISearchGroupReceiver> GroupReceivers { get; } = new();
-		public List<ISearchLibraryReceiver> LibraryReceivers { get; } = new();
-		public List<ISearchProvider> Providers { get; } = new();
-
-		public void Register(object obj)
-		{
-			if (obj is ISearchReceiver receiver && !Receivers.Contains(receiver))
-				Receivers.Add(receiver);
-			if (obj is ISearchGroupReceiver greceiver && !GroupReceivers.Contains(greceiver))
-				GroupReceivers.Add(greceiver);
-			if (obj is ISearchLibraryReceiver lreceiver && !LibraryReceivers.Contains(lreceiver))
-				LibraryReceivers.Add(lreceiver);
-			if (obj is ISearchProvider provider && !Providers.Contains(provider))
-				Providers.Add(provider);
-		}
-
-		public void Deregister(object obj)
-		{
-			if (obj is ISearchReceiver receiver)
-				Receivers.Remove(receiver);
-			if (obj is ISearchGroupReceiver greceiver)
-				GroupReceivers.Remove(greceiver);
-			if (obj is ISearchLibraryReceiver lreceiver)
-				LibraryReceivers.Remove(lreceiver);
-			if (obj is ISearchProvider provider)
-				Providers.Remove(provider);
-		}
 	}
 
 	/// <summary>

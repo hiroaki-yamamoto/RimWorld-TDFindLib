@@ -11,11 +11,11 @@ namespace TD_Find_Lib
 	public class InventorySourceProvider : IThingSourceProvider
 	{
 		/// <inheritdoc />
-		public SearchListType TargetType => SearchListType.Inventory;
+		public SearchListType TargetType => ThingSourcePolicies.InventoryTarget;
 
 		/// <inheritdoc />
 		public bool IsApplicable(SearchListType listType) =>
-			(listType & (SearchListType.Inventory | SearchListType.All | SearchListType.Selectable)) != 0;
+			ThingSourcePolicies.IsInventoryApplicable(listType);
 
 		/// <inheritdoc />
 		public void GatherThings(Map map, SearchListType listType, List<Thing> outList, bool isGodMode)

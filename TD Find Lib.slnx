@@ -1,8 +1,12 @@
 <Solution>
+  <Folder Name="/Core/">
+    <Project Path="Core/TD_Find_Lib.Core.csproj" />
+  </Folder>
   <Folder Name="/Source/">
     <Project Path="Source/TD_Find_Lib.csproj" />
   </Folder>
   <Folder Name="/Tests/">
     <Project Path="Tests/TD_Find_Lib.Tests.csproj" />
+    <Project Path="Tests.Core/TD_Find_Lib.Core.Tests.csproj" />
   </Folder>
 </Solution>

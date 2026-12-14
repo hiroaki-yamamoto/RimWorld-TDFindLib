@@ -125,8 +125,7 @@ namespace TD_Find_Lib
 		/// <param name="i">The reference index.</param>
 		public virtual void Copy(T newSearch, int i)
 		{
-			newSearch.Search.name += "TD.CopyNameSuffix".Translate();
-			Insert(i + 1, newSearch);
+			SearchGroupOperations.InsertCopy(this, newSearch, i, s => s.Search.name += "TD.CopyNameSuffix".Translate());
 		}
 
 		/// <summary>
@@ -158,10 +157,14 @@ namespace TD_Find_Lib
 		/// <param name="search">The item to add.</param>
 		public void TryAdd(T search)
 		{
-			if (this.FindIndex(d => d.Search.name == search.Search.name) is int index && index != -1)
-				ConfirmPaste(search, index);
-			else
-				DoAdd(search);
+			SearchGroupOperations.TryAdd(
+				this,
+				search,
+				s => s.Search.name,
+				ConfirmationService,
+				Replace,
+				Copy,
+				DoAdd);
 		}
 
 		/// <inheritdoc />

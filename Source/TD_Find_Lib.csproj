@@ -31,4 +31,7 @@
         <PackageReference Include="Lib.Harmony" Version="2.4.3" ExcludeAssets="runtime" />
         <Publicize Include="Assembly-CSharp" />
     </ItemGroup>
+    <ItemGroup>
+        <ProjectReference Include="..\Core\TD_Find_Lib.Core.csproj" />
+    </ItemGroup>
 </Project>

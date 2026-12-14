@@ -10,11 +10,11 @@ namespace TD_Find_Lib
 	public class AllThingsSourceProvider : IThingSourceProvider
 	{
 		/// <inheritdoc />
-		public SearchListType TargetType => SearchListType.All | SearchListType.Selectable;
+		public SearchListType TargetType => ThingSourcePolicies.AllThingsTarget;
 
 		/// <inheritdoc />
 		public bool IsApplicable(SearchListType listType) =>
-			(listType & TargetType) != 0;
+			ThingSourcePolicies.IsAllThingsApplicable(listType);
 
 		/// <inheritdoc />
 		public void GatherThings(Map map, SearchListType listType, List<Thing> outList, bool isGodMode)

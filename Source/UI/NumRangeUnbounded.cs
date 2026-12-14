@@ -90,9 +90,7 @@ namespace TD_Find_Lib
 		/// <param name="val">The integer value to evaluate.</param>
 		/// <returns><c>true</c> if included; otherwise, <c>false</c>.</returns>
 		public bool Includes(int val) =>
-			(val >= range.min && val <= range.max)
-			|| (val < absRange.min && range.min == absRange.min)
-			|| (val > absRange.max && range.max == absRange.max);
+			new UnboundedIntRange(absRange.min, absRange.max, range.min, range.max).Includes(val);
 	}
 
 	/// <summary>
@@ -178,8 +176,6 @@ namespace TD_Find_Lib
 		/// <param name="val">The float value to evaluate.</param>
 		/// <returns><c>true</c> if included; otherwise, <c>false</c>.</returns>
 		public bool Includes(float val) =>
-			(val >= range.min && val <= range.max)
-			|| (val < absRange.min && range.min == absRange.min)
-			|| (val > absRange.max && range.max == absRange.max);
+			new UnboundedFloatRange(absRange.min, absRange.max, range.min, range.max).Includes(val);
 	}
 }

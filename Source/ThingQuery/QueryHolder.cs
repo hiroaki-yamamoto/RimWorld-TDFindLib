@@ -186,9 +186,7 @@ namespace TD_Find_Lib
 				}
 				else
 				{
-					queries.RemoveAll(f => f == null);
-					foreach (var f in queries)
-						f.parent = parent;
+					QueryGroupEvaluator.PruneNullsAndAttach(queries, f => f.parent = parent);
 				}
 			}
 		}
@@ -215,12 +213,7 @@ namespace TD_Find_Lib
 			matchAllQueries = otherHolder.matchAllQueries;
 			anyMin = otherHolder.anyMin;
 
-			if (queries != null)
-			{
-				queries.RemoveAll(f => f == null);
-				foreach (var f in queries)
-					f.parent = parent;
-			}
+			QueryGroupEvaluator.PruneNullsAndAttach(queries, f => f.parent = parent);
 		}
 
 
@@ -560,135 +553,14 @@ namespace TD_Find_Lib
 		/// In ANY mode, best-case O(1) upon meeting threshold count or pruning early; worst-case O(K).</para>
 		/// <para>Space Complexity: O(1) auxiliary space with zero heap allocations.</para>
 		/// </remarks>
-		public bool AppliesTo(Thing t)
-		{
-			int count = queries.Count;
-			if (count == 0)
-				return matchAllQueries;
-
-			if (matchAllQueries)
-			{
-				for (int i = 0; i < count; i++)
-				{
-					ThingQuery q = queries[i];
-					if (q.Enabled && !q.AppliesTo(t))
-						return false;
-				}
-				return true;
-			}
-			else
-			{
-				int target = anyMin <= 0 ? 1 : anyMin;
-				int matched = 0;
-				for (int i = 0; i < count; i++)
-				{
-					ThingQuery q = queries[i];
-					if (q.Enabled && q.AppliesTo(t))
-					{
-						if (++matched == target)
-							return true;
-					}
-
-					// Early pruning: cannot satisfy target with remaining queries
-					if (matched + (count - 1 - i) < target)
-						return false;
-				}
-				return false;
-			}
-		}
-
-
-		// Apply to a list of things
-		private static List<Thing> _newFilteredThings = new();
-		private static List<ThingQuery> _enabledQueries = new();
+		public bool AppliesTo(Thing t) =>
+			QueryGroupEvaluator.AppliesTo(queries, t, matchAllQueries, anyMin);
 
 		/// <summary>
 		/// Filters a list of things in-place or via buffer swap against the held query hierarchy.
-		/// Optimizes execution tick performance by avoiding LINQ allocations, short-circuiting empty result sets,
-		/// and applying remaining-quota branch pruning.
+		/// Delegates to <see cref="QueryGroupEvaluator.Filter{TQuery, TItem}"/> for thread-safe, zero-allocation evaluation.
 		/// </summary>
-		/// <param name="newListedThings">The candidate thing collection, replaced with the filtered result.</param>
-		/// <remarks>
-		/// <para>
-		/// Time Complexity: In ALL mode, O(Sum(N_i * C_i)) where N_i decreases monotonically; terminates immediately
-		/// in O(1) once any intermediate query reduces the candidate set to zero.
-		/// In ANY mode, O(N * K) worst-case with early inner break upon satisfying the threshold count.
-		/// </para>
-		/// <para>Space Complexity: O(1) auxiliary heap allocations via reusable static buffer collections.</para>
-		/// </remarks>
-		public void Filter(ref List<Thing> newListedThings)
-		{
-			if (newListedThings.Count == 0)
-				return;
-
-			_enabledQueries.Clear();
-			int queryCount = queries.Count;
-			for (int i = 0; i < queryCount; i++)
-			{
-				ThingQuery q = queries[i];
-				if (q.Enabled)
-					_enabledQueries.Add(q);
-			}
-
-			int enabledCount = _enabledQueries.Count;
-			if (enabledCount == 0)
-			{
-				// If no queries are enabled:
-				// In matchAllQueries, no filter applied (all candidates preserved).
-				// In ANY mode, no active matching condition exists, so result is empty.
-				if (!matchAllQueries)
-					newListedThings.Clear();
-				return;
-			}
-
-			if (matchAllQueries)
-			{
-				// ALL: Cascade filters through enabled queries
-				for (int i = 0; i < enabledCount; i++)
-				{
-					ThingQuery query = _enabledQueries[i];
-					query.Apply(newListedThings, _newFilteredThings);
-					(newListedThings, _newFilteredThings) = (_newFilteredThings, newListedThings);
-
-					// Early exit: if intermediate list becomes empty, subsequent filters are no-ops
-					if (newListedThings.Count == 0)
-						break;
-				}
-			}
-			else
-			{
-				// ANY: Filter items satisfying anyMin matching queries
-				_newFilteredThings.Clear();
-				int target = anyMin <= 0 ? 1 : anyMin;
-				int itemCount = newListedThings.Count;
-
-				for (int i = 0; i < itemCount; i++)
-				{
-					Thing thing = newListedThings[i];
-					int matchCount = 0;
-
-					for (int j = 0; j < enabledCount; j++)
-					{
-						if (_enabledQueries[j].AppliesTo(thing))
-						{
-							if (++matchCount == target)
-							{
-								_newFilteredThings.Add(thing);
-								break;
-							}
-						}
-
-						// Pruning: if remaining enabled queries cannot reach target
-						if (matchCount + (enabledCount - 1 - j) < target)
-							break;
-					}
-				}
-
-				(newListedThings, _newFilteredThings) = (_newFilteredThings, newListedThings);
-			}
-
-			_enabledQueries.Clear();
-			_newFilteredThings.Clear();
-		}
+		public void Filter(ref List<Thing> newListedThings) =>
+			QueryGroupEvaluator.Filter(queries, ref newListedThings, matchAllQueries, anyMin);
 	}
 }

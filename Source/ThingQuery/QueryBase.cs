@@ -51,7 +51,7 @@ namespace TD_Find_Lib
 	}
 
 
-	public abstract class ThingQuery : IExposable
+	public abstract class ThingQuery : IExposable, IQueryFilterNode<Thing>
 	{
 		public ThingQueryDef def;
 
@@ -150,29 +150,15 @@ namespace TD_Find_Lib
 
 		
 
-		public void Apply( /* const */ List<Thing> inList, List<Thing> outList)
-		{
-			outList.Clear();
+		bool IQueryFilterNode<Thing>.Include => include;
 
-			int count = inList.Count;
-			for (int i = 0; i < count; i++)
-			{
-				Thing thing = inList[i];
-				if (AppliesTo(thing))
-					outList.Add(thing);
-			}
-		}
+		public void Apply( /* const */ List<Thing> inList, List<Thing> outList) =>
+			QueryFilterEvaluator.Apply(this, inList, outList);
 
 		//This can be problematic for minified things: We want the qualities of the inner things,
 		// but position/status of outer thing. So it just checks both -- but then something like 'no stuff' always applies. Oh well
-		public bool AppliesTo(Thing thing)
-		{
-			bool applies = AppliesDirectlyTo(thing);
-			if (!applies && thing.GetInnerThing() is Thing innerThing && innerThing != thing)
-				applies = AppliesDirectlyTo(innerThing);
-
-			return applies == include;
-		}
+		public bool AppliesTo(Thing thing) =>
+			QueryFilterEvaluator.AppliesTo(this, thing, GetInnerThingUtility.GetInnerThing);
 
 		public abstract bool AppliesDirectlyTo(Thing thing);
 

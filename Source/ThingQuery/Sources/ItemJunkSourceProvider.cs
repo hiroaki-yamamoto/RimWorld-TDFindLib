@@ -10,11 +10,11 @@ namespace TD_Find_Lib
 	public class ItemJunkSourceProvider : IThingSourceProvider
 	{
 		/// <inheritdoc />
-		public SearchListType TargetType => SearchListType.Items | SearchListType.Junk;
+		public SearchListType TargetType => ThingSourcePolicies.ItemJunkTarget;
 
 		/// <inheritdoc />
 		public bool IsApplicable(SearchListType listType) =>
-			(listType & TargetType) != 0 && (listType & (SearchListType.Selectable | SearchListType.All)) == 0;
+			ThingSourcePolicies.IsItemJunkApplicable(listType);
 
 		/// <inheritdoc />
 		public void GatherThings(Map map, SearchListType listType, List<Thing> outList, bool isGodMode)

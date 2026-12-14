@@ -1272,14 +1272,7 @@ namespace TD_Find_Lib
 			if (comp?.ingredients == null)
 				return false;
 
-			List<ThingDef> ingredients = comp.ingredients;
-			for (int i = 0; i < ingredients.Count; i++)
-			{
-				ThingDef ingredient = ingredients[i];
-				if (ingredient != null && ThingQueryThingDefCategory.CategoryFor(ingredient) == categoryKey)
-					return true;
-			}
-			return false;
+			return FoodIngredientAnalyzer.MatchesCategory(comp.ingredients, ThingQueryThingDefCategory.CategoryFor, categoryKey);
 		}
 	}
 
@@ -1337,29 +1330,15 @@ namespace TD_Find_Lib
 			if (comp?.ingredients == null)
 				return false;
 
-			return comp.ingredients.Contains(targetDef);
+			return FoodIngredientAnalyzer.MatchesIngredient(comp.ingredients, targetDef);
 		}
 
 		/// <summary>
 		/// Returns <c>true</c> when <paramref name="def"/> represents a meal or baby food
 		/// that tracks ingredients via <see cref="CompIngredients"/>.
 		/// </summary>
-		public static bool IsMealOrBabyFood(ThingDef def)
-		{
-			if (def == null || !def.HasComp(typeof(CompIngredients)))
-				return false;
-
-			if (def.ingestible != null && (def.ingestible.foodType & FoodTypeFlags.Meal) != 0)
-				return true;
-
-			if (FoodIngredientDefOf.FoodMeals != null && def.IsWithinCategory(FoodIngredientDefOf.FoodMeals))
-				return true;
-
-			if (ThingDefOf.BabyFood != null && def == ThingDefOf.BabyFood)
-				return true;
-
-			return false;
-		}
+		public static bool IsMealOrBabyFood(ThingDef def) =>
+			FoodIngredientAnalyzer.IsMealOrBabyFood(ToFoodItemMetadata(def, FoodIngredientDefOf.FoodRaw));
 
 		/// <summary>
 		/// Collects all valid <see cref="ThingDef"/> items that can serve as ingredients for meals or baby food
@@ -1370,59 +1349,124 @@ namespace TD_Find_Lib
 			IEnumerable<ThingDef> allDefs = null,
 			ThingCategoryDef foodRawCategory = null)
 		{
-			HashSet<ThingDef> result = new();
+			ThingCategoryDef effectiveRawCategory = foodRawCategory ?? FoodIngredientDefOf.FoodRaw;
+			Dictionary<ThingDef, FoodItemMetadata<ThingDef>> itemLookup = new();
 
+			FoodItemMetadata<ThingDef> GetOrRegister(ThingDef def)
+			{
+				if (def == null)
+					return null;
+
+				if (!itemLookup.TryGetValue(def, out FoodItemMetadata<ThingDef> meta))
+				{
+					meta = ToFoodItemMetadata(def, effectiveRawCategory);
+					itemLookup[def] = meta;
+				}
+				return meta;
+			}
+
+			List<FoodRecipeMetadata<ThingDef>> recipeMetas = null;
 			if (recipes != null)
 			{
+				recipeMetas = new List<FoodRecipeMetadata<ThingDef>>();
 				foreach (RecipeDef recipe in recipes)
 				{
-					if (recipe == null || !IsMealOrBabyFoodRecipe(recipe))
+					if (recipe == null)
 						continue;
 
+					List<ThingDef> productKeys = null;
+					if (recipe.products != null)
+					{
+						productKeys = new List<ThingDef>(recipe.products.Count);
+						for (int i = 0; i < recipe.products.Count; i++)
+						{
+							ThingDef productDef = recipe.products[i]?.thingDef;
+							if (productDef != null)
+							{
+								GetOrRegister(productDef);
+								productKeys.Add(productDef);
+							}
+						}
+					}
+
+					HashSet<ThingDef> fixedAllowed = null;
+					if (recipe.fixedIngredientFilter != null)
+					{
+						fixedAllowed = new HashSet<ThingDef>();
+						foreach (ThingDef def in recipe.fixedIngredientFilter.AllowedThingDefs)
+						{
+							if (def != null && recipe.fixedIngredientFilter.Allows(def))
+							{
+								GetOrRegister(def);
+								fixedAllowed.Add(def);
+							}
+						}
+					}
+
+					List<IReadOnlyList<ThingDef>> slots = null;
 					if (!recipe.ingredients.NullOrEmpty())
 					{
+						slots = new List<IReadOnlyList<ThingDef>>(recipe.ingredients.Count);
 						for (int i = 0; i < recipe.ingredients.Count; i++)
 						{
 							ThingFilter slotFilter = recipe.ingredients[i]?.filter;
 							if (slotFilter == null)
 								continue;
 
+							List<ThingDef> slotDefs = new();
 							foreach (ThingDef def in slotFilter.AllowedThingDefs)
 							{
-								if (IsValidIngredientCandidate(def) &&
-									(recipe.fixedIngredientFilter == null || recipe.fixedIngredientFilter.Allows(def)))
+								if (def != null)
 								{
-									result.Add(def);
+									GetOrRegister(def);
+									slotDefs.Add(def);
 								}
 							}
+							slots.Add(slotDefs);
 						}
 					}
-					else if (recipe.fixedIngredientFilter != null)
+
+					recipeMetas.Add(new FoodRecipeMetadata<ThingDef>
 					{
-						foreach (ThingDef def in recipe.fixedIngredientFilter.AllowedThingDefs)
-						{
-							if (IsValidIngredientCandidate(def))
-								result.Add(def);
-						}
-					}
+						Products = productKeys,
+						IngredientSlots = slots,
+						FixedAllowed = fixedAllowed
+					});
 				}
 			}
 
-			ThingCategoryDef effectiveRawCategory = foodRawCategory ?? FoodIngredientDefOf.FoodRaw;
-			if (allDefs != null && effectiveRawCategory != null)
+			List<FoodItemMetadata<ThingDef>> allItemMetas = null;
+			if (allDefs != null)
 			{
+				allItemMetas = new List<FoodItemMetadata<ThingDef>>();
 				foreach (ThingDef def in allDefs)
 				{
-					if (IsValidIngredientCandidate(def) &&
-						def.IsWithinCategory(effectiveRawCategory) &&
-						(def.ingestible == null || (def.ingestible.foodType & FoodTypeFlags.Plant) == 0))
-					{
-						result.Add(def);
-					}
+					FoodItemMetadata<ThingDef> meta = GetOrRegister(def);
+					if (meta != null)
+						allItemMetas.Add(meta);
 				}
 			}
 
-			return result;
+			return FoodIngredientAnalyzer.CollectFoodIngredientKeys(recipeMetas, itemLookup, allItemMetas);
+		}
+
+		private static FoodItemMetadata<ThingDef> ToFoodItemMetadata(ThingDef def, ThingCategoryDef rawCategory)
+		{
+			if (def == null)
+				return null;
+
+			return new FoodItemMetadata<ThingDef>
+			{
+				Key = def,
+				IsValid = ValidDef(def),
+				IsCorpse = def.IsCorpse,
+				HasCompIngredients = def.HasComp(typeof(CompIngredients)),
+				IsMealFoodType = def.ingestible != null && (def.ingestible.foodType & FoodTypeFlags.Meal) != 0,
+				IsInMealCategory = FoodIngredientDefOf.FoodMeals != null && def.IsWithinCategory(FoodIngredientDefOf.FoodMeals),
+				IsBabyFood = ThingDefOf.BabyFood != null && def == ThingDefOf.BabyFood,
+				IsInRawFoodCategory = rawCategory != null && def.IsWithinCategory(rawCategory),
+				IsPlantFoodType = def.ingestible != null && (def.ingestible.foodType & FoodTypeFlags.Plant) != 0
+			};
 		}
 
 		/// <summary>
@@ -1443,19 +1487,6 @@ namespace TD_Find_Lib
 				DefDatabase<ThingDef>.AllDefsListForReading,
 				FoodIngredientDefOf.FoodRaw);
 			cachedAllIngredients = ingredientSet.ToList();
-		}
-
-		private static bool IsMealOrBabyFoodRecipe(RecipeDef recipe)
-		{
-			if (recipe.products == null)
-				return false;
-
-			for (int i = 0; i < recipe.products.Count; i++)
-			{
-				if (IsMealOrBabyFood(recipe.products[i]?.thingDef))
-					return true;
-			}
-			return false;
 		}
 
 		private static bool IsValidIngredientCandidate(ThingDef def) =>

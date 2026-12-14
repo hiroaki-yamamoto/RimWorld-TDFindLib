@@ -11,11 +11,11 @@ namespace TD_Find_Lib
 	public class NaturalSourceProvider : IThingSourceProvider
 	{
 		/// <inheritdoc />
-		public SearchListType TargetType => SearchListType.Natural;
+		public SearchListType TargetType => ThingSourcePolicies.NaturalTarget;
 
 		/// <inheritdoc />
 		public bool IsApplicable(SearchListType listType) =>
-			(listType & SearchListType.Natural) != 0 && (listType & (SearchListType.Selectable | SearchListType.All)) == 0;
+			ThingSourcePolicies.IsNaturalApplicable(listType);
 
 		/// <inheritdoc />
 		public void GatherThings(Map map, SearchListType listType, List<Thing> outList, bool isGodMode)

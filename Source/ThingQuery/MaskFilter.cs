@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using System.Text;
 using UnityEngine;
 using Verse;
@@ -43,8 +42,6 @@ namespace TD_Find_Lib
 		/// <summary>
 		/// Determines whether the specified candidate option group satisfies both must-have and cannot-have mask criteria.
 		/// </summary>
-		/// <param name="group">The candidate group or flag mask to test.</param>
-		/// <returns><c>true</c> if all required options are present and no prohibited options are present; otherwise, <c>false</c>.</returns>
 		public abstract bool AppliesTo(TGroup group);
 
 		public abstract string MakeLabel(T option);
@@ -130,31 +127,39 @@ namespace TD_Find_Lib
 
 	/// <summary>
 	/// Manages dual-mask filtering for lists of RimWorld <see cref="Def"/> instances.
-	/// Evaluates subset inclusion and exclusion with zero delegate heap allocations and early-exit branch pruning.
+	/// Delegates core subset evaluation to <see cref="SetMaskFilterCore{T}"/>.
 	/// </summary>
 	/// <typeparam name="T">The concrete <see cref="Def"/> type.</typeparam>
 	public class MaskFilterDef<T> : MaskFilter<T, List<T>> where T : Def
 	{
-		private Func<T, int> comparator;
+		private readonly SetMaskFilterCore<T> _core;
+		private readonly Func<T, int> _comparator;
 
 		public MaskFilterDef()
 		{
-			mustHave = new();
-			cantHave = new();
+			_core = new SetMaskFilterCore<T>();
+			mustHave = _core.MustHave;
+			cantHave = _core.CantHave;
 			SetLabel();
 		}
 
-		public MaskFilterDef(Func<T, int> c) : this()
+		public MaskFilterDef(Func<T, int> c)
 		{
-			comparator = c;
+			_comparator = c;
+			_core = new SetMaskFilterCore<T>(c);
+			mustHave = _core.MustHave;
+			cantHave = _core.CantHave;
+			SetLabel();
 		}
 
 		public override MaskFilter<T, List<T>> Clone()
 		{
-			MaskFilterDef<T> clone = (MaskFilterDef<T>)base.Clone();
-			clone.mustHave = mustHave.ToList();
-			clone.cantHave = cantHave.ToList();
-			clone.comparator = comparator;
+			MaskFilterDef<T> clone = new(_comparator)
+			{
+				label = label
+			};
+			clone.mustHave.AddRange(mustHave);
+			clone.cantHave.AddRange(cantHave);
 			return clone;
 		}
 
@@ -164,62 +169,18 @@ namespace TD_Find_Lib
 
 			Scribe_Collections.Look(ref mustHave, "mustHave");
 			Scribe_Collections.Look(ref cantHave, "cannotHave");
+
+			mustHave ??= new List<T>();
+			cantHave ??= new List<T>();
+			_core.MustHave = mustHave;
+			_core.CantHave = cantHave;
 		}
 
 		/// <inheritdoc />
-		/// <remarks>
-		/// <para>
-		/// Time Complexity:
-		/// Best-case O(1) via pigeonhole principle check (if mustHave.Count > group.Count) or first missing required element;
-		/// Worst-case O(K1 * M + K2 * M) where M = group.Count, K1 = mustHave.Count, K2 = cantHave.Count.
-		/// </para>
-		/// <para>Space Complexity: O(1) auxiliary space with zero heap allocations.</para>
-		/// </remarks>
 		public override bool AppliesTo(List<T> group)
 		{
-			if (group == null)
-				return mustHave.Count == 0;
-
-			int mustCount = mustHave.Count;
-			int groupCount = group.Count;
-
-			// Pigeonhole principle: if more items are required than the candidate group has, it cannot match.
-			if (mustCount > groupCount)
-				return false;
-
-			// Verify that every required item is present in the group.
-			for (int i = 0; i < mustCount; i++)
-			{
-				T required = mustHave[i];
-				bool found = false;
-				for (int j = 0; j < groupCount; j++)
-				{
-					if (EqualityComparer<T>.Default.Equals(group[j], required))
-					{
-						found = true;
-						break;
-					}
-				}
-				if (!found)
-					return false;
-			}
-
-			// Verify that no prohibited item is present in the group.
-			int cantCount = cantHave.Count;
-			if (cantCount > 0)
-			{
-				for (int i = 0; i < cantCount; i++)
-				{
-					T forbidden = cantHave[i];
-					for (int j = 0; j < groupCount; j++)
-					{
-						if (EqualityComparer<T>.Default.Equals(group[j], forbidden))
-							return false;
-					}
-				}
-			}
-
-			return true;
+			SyncCoreCollections();
+			return _core.AppliesTo(group);
 		}
 
 		public override string MakeLabel(T def) => def.LabelCap;
@@ -231,91 +192,44 @@ namespace TD_Find_Lib
 		protected override void Add(ref List<T> group, T option)
 		{
 			group.Add(option);
-			if (comparator != null)
-				group.SortBy(comparator);
+			if (_comparator != null && group.Count > 1)
+				group.Sort((a, b) => _comparator(a).CompareTo(_comparator(b)));
+		}
+
+		private void SyncCoreCollections()
+		{
+			if (!ReferenceEquals(_core.MustHave, mustHave))
+				_core.MustHave = mustHave ??= new List<T>();
+			if (!ReferenceEquals(_core.CantHave, cantHave))
+				_core.CantHave = cantHave ??= new List<T>();
 		}
 	}
 
 	/// <summary>
 	/// Manages dual-mask filtering for bitwise Enum flag combinations across all enum underlying types.
-	/// Caches 64-bit integer bitmasks internally to completely eliminate boxing allocations during game-tick item evaluation
-	/// and safely handle any enum backing type (byte, sbyte, short, ushort, int, uint, long, ulong).
+	/// Delegates bitmask logic to <see cref="EnumMaskFilterCore{T}"/>.
 	/// </summary>
 	/// <typeparam name="T">The concrete Enum type.</typeparam>
 	public class MaskFilterEnum<T> : MaskFilter<T, T> where T : Enum
 	{
-		private ulong _mustHaveMask;
-		private ulong _cantHaveMask;
-
-		/// <summary>
-		/// Converts an enum value to a 64-bit unsigned integer without boxing allocations across all enum primitive sizes.
-		/// </summary>
-		/// <param name="value">The enum value to convert.</param>
-		/// <returns>A 64-bit unsigned integer bitmask representation.</returns>
-		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		private static ulong ToUInt64(T value)
-		{
-			return Unsafe.SizeOf<T>() switch
-			{
-				1 => Unsafe.As<T, byte>(ref value),
-				2 => Unsafe.As<T, ushort>(ref value),
-				4 => Unsafe.As<T, uint>(ref value),
-				8 => Unsafe.As<T, ulong>(ref value),
-				_ => Convert.ToUInt64(value)
-			};
-		}
-
-		/// <summary>
-		/// Converts a 64-bit unsigned integer bitmask back to an enum value without boxing allocations.
-		/// </summary>
-		/// <param name="raw">The 64-bit unsigned integer bitmask.</param>
-		/// <returns>The reconstructed enum value of type <typeparamref name="T"/>.</returns>
-		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		private static T FromUInt64(ulong raw)
-		{
-			switch (Unsafe.SizeOf<T>())
-			{
-				case 1:
-				{
-					byte b = (byte)raw;
-					return Unsafe.As<byte, T>(ref b);
-				}
-				case 2:
-				{
-					ushort u = (ushort)raw;
-					return Unsafe.As<ushort, T>(ref u);
-				}
-				case 4:
-				{
-					uint u = (uint)raw;
-					return Unsafe.As<uint, T>(ref u);
-				}
-				case 8:
-				{
-					return Unsafe.As<ulong, T>(ref raw);
-				}
-				default:
-					return (T)Enum.ToObject(typeof(T), raw);
-			}
-		}
-
-		private void UpdateCachedMasks()
-		{
-			_mustHaveMask = ToUInt64(mustHave);
-			_cantHaveMask = ToUInt64(cantHave);
-		}
+		private readonly EnumMaskFilterCore<T> _core = new();
 
 		public MaskFilterEnum()
 		{
-			UpdateCachedMasks();
+			mustHave = _core.MustHave;
+			cantHave = _core.CantHave;
 			SetLabel();
 		}
 
 		public override MaskFilter<T, T> Clone()
 		{
-			MaskFilterEnum<T> clone = (MaskFilterEnum<T>)base.Clone();
-			clone._mustHaveMask = _mustHaveMask;
-			clone._cantHaveMask = _cantHaveMask;
+			MaskFilterEnum<T> clone = new()
+			{
+				label = label,
+				mustHave = mustHave,
+				cantHave = cantHave
+			};
+			clone._core.SetMasks(mustHave, cantHave);
 			return clone;
 		}
 
@@ -326,19 +240,11 @@ namespace TD_Find_Lib
 			Scribe_Values.Look(ref mustHave, "mustHave");
 			Scribe_Values.Look(ref cantHave, "cannotHave");
 
-			UpdateCachedMasks();
+			_core.SetMasks(mustHave, cantHave);
 		}
 
 		/// <inheritdoc />
-		/// <remarks>
-		/// <para>Time Complexity: O(1) bitwise operations.</para>
-		/// <para>Space Complexity: O(1) with zero boxing allocations due to cached bitmasks and direct memory reinterpretation.</para>
-		/// </remarks>
-		public override bool AppliesTo(T check)
-		{
-			ulong checkMask = ToUInt64(check);
-			return ((_mustHaveMask & checkMask) == _mustHaveMask) && ((_cantHaveMask & checkMask) == 0);
-		}
+		public override bool AppliesTo(T check) => _core.AppliesTo(check);
 
 		private readonly string defaultLabel = default(T).ToString();
 		public override string MakeLabel(T val)
@@ -358,20 +264,22 @@ namespace TD_Find_Lib
 
 		protected override bool Contains(T group, T option)
 		{
-			ulong optMask = ToUInt64(option);
-			return optMask == 0 || (ToUInt64(group) & optMask) == optMask;
+			ulong optMask = EnumMaskFilterCore<T>.ToUInt64(option);
+			return optMask == 0 || (EnumMaskFilterCore<T>.ToUInt64(group) & optMask) == optMask;
 		}
 
 		protected override void Remove(ref T group, T option)
 		{
-			group = FromUInt64(ToUInt64(group) & ~ToUInt64(option));
-			UpdateCachedMasks();
+			group = EnumMaskFilterCore<T>.FromUInt64(
+				EnumMaskFilterCore<T>.ToUInt64(group) & ~EnumMaskFilterCore<T>.ToUInt64(option));
+			_core.SetMasks(mustHave, cantHave);
 		}
 
 		protected override void Add(ref T group, T option)
 		{
-			group = FromUInt64(ToUInt64(group) | ToUInt64(option));
-			UpdateCachedMasks();
+			group = EnumMaskFilterCore<T>.FromUInt64(
+				EnumMaskFilterCore<T>.ToUInt64(group) | EnumMaskFilterCore<T>.ToUInt64(option));
+			_core.SetMasks(mustHave, cantHave);
 		}
 	}
 }

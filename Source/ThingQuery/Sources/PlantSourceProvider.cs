@@ -10,11 +10,11 @@ namespace TD_Find_Lib
 	public class PlantSourceProvider : IThingSourceProvider
 	{
 		/// <inheritdoc />
-		public SearchListType TargetType => SearchListType.Plants;
+		public SearchListType TargetType => ThingSourcePolicies.PlantTarget;
 
 		/// <inheritdoc />
 		public bool IsApplicable(SearchListType listType) =>
-			(listType & SearchListType.Plants) != 0 && (listType & (SearchListType.Selectable | SearchListType.All)) == 0;
+			ThingSourcePolicies.IsPlantApplicable(listType);
 
 		/// <inheritdoc />
 		public void GatherThings(Map map, SearchListType listType, List<Thing> outList, bool isGodMode)

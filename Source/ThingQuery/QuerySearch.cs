@@ -8,64 +8,6 @@ using RimWorld;
 namespace TD_Find_Lib
 {
 	/// <summary>
-	/// Bitwise flags representing the broad categories of things to search across a map.
-	/// </summary>
-	[Flags]
-	public enum SearchListType
-	{
-		/// <summary>Selectable things across the map.</summary>
-		Selectable = 1,
-
-		/// <summary>All pawns (humans, animals, mechanoids).</summary>
-		Everyone = 2,
-
-		/// <summary>Haulable items.</summary>
-		Items = 4,
-
-		/// <summary>Artificial buildings and structures.</summary>
-		Buildings = 8,
-
-		/// <summary>Selectable plants and flora.</summary>
-		Plants = 0x10,
-
-		/// <summary>Natural terrain features and rubble.</summary>
-		Natural = 0x20,
-
-		/// <summary>Haulable things that are not standard items.</summary>
-		Junk = 0x40,
-
-		/// <summary>All things across the entire map including unselectable items.</summary>
-		All = 0x80,
-
-		/// <summary>Things inside containers and pawn inventories.</summary>
-		Inventory = 0x100,
-
-		/// <summary>Things potentially needing hauling (DevMode).</summary>
-		Haulables = 0x200,
-
-		/// <summary>Things potentially needing merging (DevMode).</summary>
-		Mergables = 0x400,
-
-		/// <summary>Filth within the home area (DevMode).</summary>
-		FilthInHomeArea = 0x800
-	}
-
-	/// <summary>
-	/// Target map selection mode for a search.
-	/// </summary>
-	public enum SearchMapType
-	{
-		/// <summary>Search only the current active map.</summary>
-		CurMap,
-
-		/// <summary>Search across all active maps.</summary>
-		AllMaps,
-
-		/// <summary>Search across specifically selected maps.</summary>
-		ChosenMaps
-	}
-
-	/// <summary>
 	/// Holds parameters defining what and where a <see cref="QuerySearch"/> should execute.
 	/// </summary>
 	public class SearchParameters
@@ -188,61 +130,29 @@ namespace TD_Find_Lib
 		/// <summary>Sets a new search list type, normalizing conflicting flags.</summary>
 		public void SetListType(SearchListType newType, bool remake = true)
 		{
-			parameters.listType = newType;
-			FixListType();
+			parameters.listType = SearchScopeRules.FixListType(newType);
 			if (remake) Changed();
 		}
 
 		/// <summary>Adds a search list type flag, resolving conflicts.</summary>
 		public void AddListType(SearchListType newType, bool remake = true)
 		{
-			parameters.listType |= newType;
-
-			if ((newType & (SearchListType.Everyone | SearchListType.Items | SearchListType.Buildings
-					| SearchListType.Plants | SearchListType.Natural | SearchListType.Junk)) != 0)
-			{
-				parameters.listType &= ~(SearchListType.Selectable | SearchListType.All);
-			}
-
-			if (newType == SearchListType.Selectable)
-			{
-				parameters.listType &= ~SearchListType.All;
-			}
-
-			FixListType();
+			parameters.listType = SearchScopeRules.AddListType(parameters.listType, newType);
 			if (remake) Changed();
 		}
 
 		/// <summary>Removes a search list type flag.</summary>
 		public void RemoveListType(SearchListType oldType, bool remake = true)
 		{
-			parameters.listType &= ~oldType;
-			FixListType();
+			parameters.listType = SearchScopeRules.RemoveListType(parameters.listType, oldType);
 			if (remake) Changed();
 		}
 
 		/// <summary>Toggles a search list type flag.</summary>
 		public void ToggleListType(SearchListType toggleType, bool remake = true)
 		{
-			if (parameters.listType.HasFlag(toggleType))
-				RemoveListType(toggleType);
-			else
-				AddListType(toggleType);
-		}
-
-		private void FixListType()
-		{
-			if ((parameters.listType & (SearchListType.Selectable | SearchListType.All)) != 0)
-			{
-				parameters.listType &= ~(SearchListType.Everyone | SearchListType.Items | SearchListType.Buildings
-					| SearchListType.Plants | SearchListType.Natural | SearchListType.Junk);
-			}
-			if ((parameters.listType & SearchListType.All) != 0)
-			{
-				parameters.listType &= ~SearchListType.Selectable;
-			}
-			if (parameters.listType == 0)
-				parameters.listType = SearchListType.Selectable;
+			parameters.listType = SearchScopeRules.ToggleListType(parameters.listType, toggleType);
+			if (remake) Changed();
 		}
 
 		/// <summary>Notifies all child queries that target maps have changed.</summary>
@@ -551,19 +461,9 @@ namespace TD_Find_Lib
 		/// Uses static delegate with zero heap allocations during sort comparisons.
 		/// </summary>
 		public static readonly Comparison<Thing> DefaultThingComparison = (a, b) =>
-		{
-			int cmp = a.def.shortHash.CompareTo(b.def.shortHash);
-			if (cmp != 0) return cmp;
-
-			ushort aStuff = a.Stuff?.shortHash ?? 0;
-			ushort bStuff = b.Stuff?.shortHash ?? 0;
-			cmp = aStuff.CompareTo(bStuff);
-			if (cmp != 0) return cmp;
-
-			int aPos = a.Position.x + a.Position.z * 1000;
-			int bPos = b.Position.x + b.Position.z * 1000;
-			return aPos.CompareTo(bPos);
-		};
+			SearchExecutionUtility.CompareThingSortKeys(
+				a.def.shortHash, a.Stuff?.shortHash ?? 0, a.Position.x, a.Position.z,
+				b.def.shortHash, b.Stuff?.shortHash ?? 0, b.Position.x, b.Position.z);
 
 		/// <summary>
 		/// Determines whether a <see cref="Map"/> is valid and initialized for candidate gathering.
@@ -622,20 +522,9 @@ namespace TD_Find_Lib
 		/// </summary>
 		public void RemakeList()
 		{
-			if (!active)
+			int? currentTick = Current.Game?.tickManager?.TicksGame;
+			if (!SearchExecutionUtility.ShouldExecuteThisTick(active, oncePerTick, currentTick, ref changedSinceRemake, ref lastRemakeTick))
 				return;
-
-			if (oncePerTick && Current.Game?.tickManager != null)
-			{
-				int curTick = Current.Game.tickManager.TicksGame;
-				if (changedSinceRemake || lastRemakeTick < curTick)
-				{
-					changedSinceRemake = false;
-					lastRemakeTick = curTick;
-				}
-				else
-					return;
-			}
 
 			result.resultMaps.Clear();
 			result.allThings.Clear();

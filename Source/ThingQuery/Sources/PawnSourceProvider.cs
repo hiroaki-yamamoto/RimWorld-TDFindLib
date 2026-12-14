@@ -10,11 +10,11 @@ namespace TD_Find_Lib
 	public class PawnSourceProvider : IThingSourceProvider
 	{
 		/// <inheritdoc />
-		public SearchListType TargetType => SearchListType.Everyone;
+		public SearchListType TargetType => ThingSourcePolicies.PawnTarget;
 
 		/// <inheritdoc />
 		public bool IsApplicable(SearchListType listType) =>
-			(listType & SearchListType.Everyone) != 0 && (listType & (SearchListType.Selectable | SearchListType.All)) == 0;
+			ThingSourcePolicies.IsPawnApplicable(listType);
 
 		/// <inheritdoc />
 		public void GatherThings(Map map, SearchListType listType, List<Thing> outList, bool isGodMode)

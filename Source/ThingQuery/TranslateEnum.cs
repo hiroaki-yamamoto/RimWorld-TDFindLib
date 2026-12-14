@@ -1,15 +1,12 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Text.RegularExpressions;
 using Verse;
 
 namespace TD_Find_Lib
 {
 	public static class TranslateEnumEx
 	{
-		private static Dictionary<object, string> _enumStringCache = new();
+		private static readonly Dictionary<object, string> _enumStringCache = new();
 
 		public static string TranslateEnum(this object e) =>
 			TranslateEnum(e as Enum);
@@ -25,7 +22,7 @@ namespace TD_Find_Lib
 		}
 
 		private static string DoTranslateEnum(object e)
-		{ 
+		{
 			string type = e.GetType().Name;
 			string name = e.ToString();
 			List<string> flagNames = new();
@@ -45,11 +42,10 @@ namespace TD_Find_Lib
 					flagNames.Add(result);
 				}
 			}
-			// return key.Translate(); //And get markings on letters, nah.
-			
-			if(!flagNames.NullOrEmpty())
+
+			if (!flagNames.NullOrEmpty())
 			{
-				return String.Join(", ", flagNames);
+				return string.Join(", ", flagNames);
 			}
 			Verse.Log.Warning($"TD here! Enum ({e}) Translated to \"{name}\" because no translation was found");
 
@@ -60,7 +56,7 @@ namespace TD_Find_Lib
 
 	public static class LabelByDefName
 	{
-		private static Dictionary<Def, string> _defLabelCache = new();
+		private static readonly Dictionary<Def, string> _defLabelCache = new();
 
 		//Don't use GetLabel if you're sure the def has labels. Then just LabelCap.
 		public static string GetLabel(this Def def)
@@ -70,7 +66,7 @@ namespace TD_Find_Lib
 				if (_defLabelCache.TryGetValue(def, out string tr))
 					return tr;
 			}
-			catch(ArgumentNullException)
+			catch (ArgumentNullException)
 			{
 				return "???Null def???";
 			}
@@ -93,9 +89,6 @@ namespace TD_Find_Lib
 		}
 
 		public static string SplitCamelCase(this string str) =>
-			string.IsNullOrEmpty(str) ? str :
-			//GenText with added (?<!_) lookbehind for no _ to create "A_String" not "A_ String"
-			// this also adds in nbsp, so the resulting string is still grouped as one chunk.
-			Regex.Replace(str.Replace("_", ""), "(\\B[A-Z]+?(?=[A-Z][^A-Z])|\\B[A-Z]+?(?=[^A-Z]))", " $1"); //yup that " $1" is actually nbsp ASCI 255
+			StringFormattingUtility.SplitCamelCase(str);
 	}
 }

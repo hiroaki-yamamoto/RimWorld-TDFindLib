@@ -12,11 +12,11 @@ namespace TD_Find_Lib
 	public class SpecialListSourceProvider : IThingSourceProvider
 	{
 		/// <inheritdoc />
-		public SearchListType TargetType => SearchListType.Haulables | SearchListType.Mergables | SearchListType.FilthInHomeArea;
+		public SearchListType TargetType => ThingSourcePolicies.SpecialListTarget;
 
 		/// <inheritdoc />
 		public bool IsApplicable(SearchListType listType) =>
-			(listType & TargetType) != 0;
+			ThingSourcePolicies.IsSpecialListApplicable(listType);
 
 		/// <inheritdoc />
 		public void GatherThings(Map map, SearchListType listType, List<Thing> outList, bool isGodMode)
