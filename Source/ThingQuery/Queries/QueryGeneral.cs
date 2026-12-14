@@ -1217,26 +1217,260 @@ namespace TD_Find_Lib
 			return false;
 		}
 
-		protected override void DoChangeDropdown(bool forceAllOptions = false)
+		protected override void DoChangeDropdown(bool forceAllOptions = false) =>
+			OpenChooseThingDefDialog(this, sel, useCat, SelCat, forceAllOptions);
+
+		internal static void OpenChooseThingDefDialog<TQCD, TQCH>(
+			ThingQueryCategorizedDropdown<ThingDef, string, TQCD, TQCH> query,
+			ThingDef currentSel,
+			bool useCat,
+			string currentCategorySel,
+			bool forceAllOptions)
+			where TQCH : ThingQueryCategorizedDropdownHelper<ThingDef, string, TQCD, TQCH>
+			where TQCD : ThingQueryCategorizedDropdown<ThingDef, string, TQCD, TQCH>
 		{
 			Find.WindowStack.Add(new Dialog_ChooseThingDef(
-				currentSel: useCat ? null : sel,
+				currentSel: useCat ? null : currentSel,
 				onChosen: chosenDef =>
 				{
-					sel = chosenDef;
-					RootHolder?.NotifyUpdated();
+					query.sel = chosenDef;
+					query.RootHolder?.NotifyUpdated();
 				},
-				allOptionsGetter: () => AllOptions(),
-				availableOptionsGetter: LimitToAvailableOptions ? () => AvailableOptions() : null,
+				allOptionsGetter: () => query.AllOptions(),
+				availableOptionsGetter: query.LimitToAvailableOptions ? () => query.AvailableOptions() : null,
 				forceAll: forceAllOptions,
-				title: Label,
-				currentCategorySel: useCat ? SelCat : null,
+				title: query.Label,
+				currentCategorySel: useCat ? currentCategorySel : null,
 				onCategoryChosen: chosenCat =>
 				{
-					SelCat = chosenCat;
-					RootHolder?.NotifyUpdated();
+					query.SelCat = chosenCat;
+					query.RootHolder?.NotifyUpdated();
 				}
 			));
+		}
+	}
+
+	/// <summary>
+	/// Category helper for <see cref="ThingQueryFoodIngredient"/> matching things whose
+	/// <see cref="CompIngredients"/> contains an ingredient in the selected category.
+	/// </summary>
+	public class ThingQueryFoodIngredientCategory : ThingQueryCategorizedDropdownHelper<ThingDef, string, ThingQueryFoodIngredient, ThingQueryFoodIngredientCategory>
+	{
+		public override bool AppliesDirectlyTo(Thing thing) =>
+			MatchesCategory(thing, sel);
+
+		/// <summary>
+		/// Returns <c>true</c> if <paramref name="thing"/> has a <see cref="CompIngredients"/> component
+		/// containing at least one ingredient whose category matches <paramref name="categoryKey"/>.
+		/// </summary>
+		public static bool MatchesCategory(Thing thing, string categoryKey)
+		{
+			if (thing == null || string.IsNullOrEmpty(categoryKey))
+				return false;
+
+			CompIngredients comp = thing.TryGetComp<CompIngredients>();
+			if (comp?.ingredients == null)
+				return false;
+
+			List<ThingDef> ingredients = comp.ingredients;
+			for (int i = 0; i < ingredients.Count; i++)
+			{
+				ThingDef ingredient = ingredients[i];
+				if (ingredient != null && ThingQueryThingDefCategory.CategoryFor(ingredient) == categoryKey)
+					return true;
+			}
+			return false;
+		}
+	}
+
+	[DefOf]
+	public static class FoodIngredientDefOf
+	{
+		public static ThingCategoryDef FoodMeals;
+		public static ThingCategoryDef FoodRaw;
+	}
+
+	/// <summary>
+	/// Filters things by ingredients recorded in <see cref="CompIngredients"/>, presenting a searchable
+	/// <see cref="Dialog_ChooseThingDef"/> restricted to meal and baby food ingredient items and their categories.
+	/// </summary>
+	public class ThingQueryFoodIngredient : ThingQueryCategorizedDropdown<ThingDef, string, ThingQueryFoodIngredient, ThingQueryFoodIngredientCategory>
+	{
+		private static List<ThingDef> cachedAllIngredients;
+
+		public ThingQueryFoodIngredient()
+		{
+			sel = ThingDefOf.RawPotatoes;
+		}
+
+		public override bool Ordered => true;
+
+		public override ThingDef IconDefFor(ThingDef o) => o;
+
+		public override string CategoryFor(ThingDef def) => ThingQueryThingDefCategory.CategoryFor(def);
+
+		public override bool AppliesDirectly2(Thing thing) =>
+			MatchesIngredient(thing, sel);
+
+		public override IEnumerable<ThingDef> AllOptions()
+		{
+			EnsureIngredientCache();
+			return cachedAllIngredients;
+		}
+
+		public override IEnumerable<ThingDef> AvailableOptions() =>
+			ContentsUtility.AvailableInGame(GetIngredientsIfMealOrBabyFood);
+
+		protected override void DoChangeDropdown(bool forceAllOptions = false) =>
+			ThingQueryThingDef.OpenChooseThingDefDialog(this, sel, useCat, SelCat, forceAllOptions);
+
+		/// <summary>
+		/// Returns <c>true</c> if <paramref name="thing"/> has a <see cref="CompIngredients"/> component
+		/// containing <paramref name="targetDef"/>.
+		/// </summary>
+		public static bool MatchesIngredient(Thing thing, ThingDef targetDef)
+		{
+			if (thing == null || targetDef == null)
+				return false;
+
+			CompIngredients comp = thing.TryGetComp<CompIngredients>();
+			if (comp?.ingredients == null)
+				return false;
+
+			return comp.ingredients.Contains(targetDef);
+		}
+
+		/// <summary>
+		/// Returns <c>true</c> when <paramref name="def"/> represents a meal or baby food
+		/// that tracks ingredients via <see cref="CompIngredients"/>.
+		/// </summary>
+		public static bool IsMealOrBabyFood(ThingDef def)
+		{
+			if (def == null || !def.HasComp(typeof(CompIngredients)))
+				return false;
+
+			if (def.ingestible != null && (def.ingestible.foodType & FoodTypeFlags.Meal) != 0)
+				return true;
+
+			if (FoodIngredientDefOf.FoodMeals != null && def.IsWithinCategory(FoodIngredientDefOf.FoodMeals))
+				return true;
+
+			if (ThingDefOf.BabyFood != null && def == ThingDefOf.BabyFood)
+				return true;
+
+			return false;
+		}
+
+		/// <summary>
+		/// Collects all valid <see cref="ThingDef"/> items that can serve as ingredients for meals or baby food
+		/// from the specified recipes and optional <paramref name="foodRawCategory"/> defs.
+		/// </summary>
+		public static HashSet<ThingDef> CollectFoodIngredientDefs(
+			IEnumerable<RecipeDef> recipes,
+			IEnumerable<ThingDef> allDefs = null,
+			ThingCategoryDef foodRawCategory = null)
+		{
+			HashSet<ThingDef> result = new();
+
+			if (recipes != null)
+			{
+				foreach (RecipeDef recipe in recipes)
+				{
+					if (recipe == null || !IsMealOrBabyFoodRecipe(recipe))
+						continue;
+
+					if (!recipe.ingredients.NullOrEmpty())
+					{
+						for (int i = 0; i < recipe.ingredients.Count; i++)
+						{
+							ThingFilter slotFilter = recipe.ingredients[i]?.filter;
+							if (slotFilter == null)
+								continue;
+
+							foreach (ThingDef def in slotFilter.AllowedThingDefs)
+							{
+								if (IsValidIngredientCandidate(def) &&
+									(recipe.fixedIngredientFilter == null || recipe.fixedIngredientFilter.Allows(def)))
+								{
+									result.Add(def);
+								}
+							}
+						}
+					}
+					else if (recipe.fixedIngredientFilter != null)
+					{
+						foreach (ThingDef def in recipe.fixedIngredientFilter.AllowedThingDefs)
+						{
+							if (IsValidIngredientCandidate(def))
+								result.Add(def);
+						}
+					}
+				}
+			}
+
+			ThingCategoryDef effectiveRawCategory = foodRawCategory ?? FoodIngredientDefOf.FoodRaw;
+			if (allDefs != null && effectiveRawCategory != null)
+			{
+				foreach (ThingDef def in allDefs)
+				{
+					if (IsValidIngredientCandidate(def) &&
+						def.IsWithinCategory(effectiveRawCategory) &&
+						(def.ingestible == null || (def.ingestible.foodType & FoodTypeFlags.Plant) == 0))
+					{
+						result.Add(def);
+					}
+				}
+			}
+
+			return result;
+		}
+
+		/// <summary>
+		/// Clears the cached list of food ingredient definitions.
+		/// </summary>
+		public static void ClearIngredientCache()
+		{
+			cachedAllIngredients = null;
+		}
+
+		private static void EnsureIngredientCache()
+		{
+			if (cachedAllIngredients != null)
+				return;
+
+			HashSet<ThingDef> ingredientSet = CollectFoodIngredientDefs(
+				DefDatabase<RecipeDef>.AllDefsListForReading,
+				DefDatabase<ThingDef>.AllDefsListForReading,
+				FoodIngredientDefOf.FoodRaw);
+			cachedAllIngredients = ingredientSet.ToList();
+		}
+
+		private static bool IsMealOrBabyFoodRecipe(RecipeDef recipe)
+		{
+			if (recipe.products == null)
+				return false;
+
+			for (int i = 0; i < recipe.products.Count; i++)
+			{
+				if (IsMealOrBabyFood(recipe.products[i]?.thingDef))
+					return true;
+			}
+			return false;
+		}
+
+		private static bool IsValidIngredientCandidate(ThingDef def) =>
+			def != null && !def.IsCorpse && ValidDef(def);
+
+		private static IEnumerable<ThingDef> GetIngredientsIfMealOrBabyFood(Thing thing)
+		{
+			if (thing == null || !IsMealOrBabyFood(thing.def))
+				return null;
+
+			CompIngredients comp = thing.TryGetComp<CompIngredients>();
+			if (comp?.ingredients == null || comp.ingredients.Count == 0)
+				return null;
+
+			return comp.ingredients.Where(IsValidIngredientCandidate);
 		}
 	}
 

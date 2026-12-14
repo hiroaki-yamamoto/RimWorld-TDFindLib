@@ -412,6 +412,7 @@
 			<li>Query_Art</li>
 			<li>Query_Stuff</li>
 			<li>Query_SpecialFilter</li>
+			<li>Query_FoodIngredient</li>
 			<li>Query_ApparelLayer</li>
 			<li>Query_ApparelCoverage</li>
 			<li>Query_Forbidden</li>
@@ -441,6 +442,12 @@
 		<defName>Query_SpecialFilter</defName>
 		<label>special filter</label>
 		<queryClass>TD_Find_Lib.ThingQuerySpecialFilter</queryClass>
+	</TD_Find_Lib.ThingQueryDef>
+
+	<TD_Find_Lib.ThingQueryDef>
+		<defName>Query_FoodIngredient</defName>
+		<label>Food Ingredient</label>
+		<queryClass>TD_Find_Lib.ThingQueryFoodIngredient</queryClass>
 	</TD_Find_Lib.ThingQueryDef>
 
 	<TD_Find_Lib.ThingQueryDef>
