@@ -8,18 +8,19 @@
         <GenerateDependencyFile>false</GenerateDependencyFile>
         <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
         <AllowedReferenceRelatedFileExtensions>None</AllowedReferenceRelatedFileExtensions>
-        <OutputPath>..\$(Version)\Assemblies\</OutputPath>
     </PropertyGroup>
 
     <PropertyGroup Condition="'$(Configuration)' == 'Debug'">
         <DebugSymbols>true</DebugSymbols>
         <DebugType>portable</DebugType>
         <Optimize>false</Optimize>
+        <OutputPath>.\bin</OutputPath>
     </PropertyGroup>
 
     <PropertyGroup Condition="'$(Configuration)' == 'Release'">
         <DebugType>embedded</DebugType>
         <Optimize>true</Optimize>
+        <OutputPath>..\$(Version)\Assemblies\</OutputPath>
     </PropertyGroup>
 
     <ItemGroup>
